@@ -14,10 +14,17 @@ finished, delivered or resumed. Here:
   session, the upload addresses issued to it, the processing slot, and the `ending` flag.
 - **Consent** is granted to the session whose button was clicked, in one locked step, only while that
   session's own connection is the only live connection in the process; from then on every other live
-  connection is refused. No cookie and no reload are involved.
+  connection is refused. No cookie and no reload are involved. **A session is served on exactly one
+  connection** in a copy that takes uploads: the gate removes every request to resume a session, and a
+  connection reporting a session already served elsewhere is closed, so a click queued on a closed
+  connection can never grant through another one.
 - **Every ending is "ending first, browser second":** Log out first sends the launcher the logout time;
   then `ending` is set and the launcher is asked to recycle; only then is the browser answered. If the
-  launcher can't be told, MargenX kills itself. While `ending` is set, no upload is accepted or handed on,
+  launcher can't be told, MargenX kills itself; a Log out whose time can't reach the launcher because an
+  earlier ending was already sent answers "Not allowed." (never a logout it can't stand behind). A
+  connection's own ending (expiry, a failed key re-check) retires it, and recycles if it was the consented
+  one, before anything waits on the browser or on Streamlit. Processing starts only once its deadline is
+  really armed with the launcher and the process is still not ending. While `ending` is set, no upload is accepted or handed on,
   nothing is stored, no processing starts and nothing more is sent on any live connection.
 - **An upload** (`PUT /_stcore/upload_file/<session>/<file>`) goes on only if, before the body is read at
   all: a valid login, the trial's own Origin, Streamlit's XSRF token, the consented session with its
@@ -121,6 +128,8 @@ MAX_PARALLEL_CHECKS = 8
 KEY_RECHECK_SECONDS = 60.0
 # The uploads PR: End session (a plain form post the gate answers) and the page's reload check.
 END_PATH = "/_trial/end"
+# The names the trial page gives the shop's two files, by box (never the shop's own file names).
+TRIAL_FILE_LABELS = ("File in box 1.xlsx", "File in box 2.xlsx")
 GENERATION_PATH = "/_trial/generation"
 # A file at most this size (job_intake's own limit); a request body at most this plus room for its framing.
 MAX_UPLOAD_FILE = 5_000_000
@@ -399,7 +408,12 @@ class Control:
     """MargenX's side of the launcher's control pipe (trial_control). Writes never block. An `alive` that
     can't be written now is simply skipped (the launcher notices a missing heartbeat by itself); any other
     message that can't be written whole makes MargenX end itself at once (`kill`), because the launcher must
-    never be left not knowing about an ending, a logout or armed work."""
+    never be left not knowing about an ending, a logout or armed work.
+
+    Once `recycle` is written (`stopped`), the launcher is already ending this process: from then on only a
+    `logout` is still written (the launcher reads the pipe to its end, so a written logout always counts),
+    and `send` says whether it was. Nothing else is written then; `send` returns False for it, and the
+    caller must not go on as if it had been (round-1 review, blockers 1 and 4)."""
 
     def __init__(self, fd: int, kill=_kill_own_process):
         self.fd = fd
@@ -424,16 +438,23 @@ class Control:
         except OSError:  # full (BlockingIOError), closed or broken: nothing was written
             return False
 
-    def send(self, word: str, when: float | None = None) -> None:
+    def send(self, word: str, when: float | None = None) -> bool:
+        """Write one message. True once it is written whole. False if the process is already ending and the
+        message wasn't written (never for an unwritten logout before that: MargenX then kills itself)."""
         line = tc.encode(word, when)
         with self._lock:
-            if self.stopped:
-                return
+            ending = self.stopped
+            if ending and word != tc.LOGOUT:
+                return False  # the launcher is already ending this process: nothing more starts
             if word == tc.RECYCLE:
                 self.stopped = True
             ok = self._write(line)
-        if not ok:
-            self.kill()
+        if ok:
+            return True
+        if ending:
+            return False  # the recycle is already on its way; the caller refuses instead of claiming success
+        self.kill()
+        return False
 
     def alive(self) -> None:
         with self._lock:
@@ -469,6 +490,7 @@ class TrialState:
         self.ending = False  # read without the lock too: once True, it never goes back
         self._lock = threading.Lock()
         self._connections: dict[int, str | None] = {}  # live connection -> its session, once known
+        self._sessions: dict[str, int] = {}  # every session ever served -> the one connection it was served on
         self._next = 0
         self.consented_session: str | None = None
         self.consented_connection: int | None = None
@@ -479,17 +501,20 @@ class TrialState:
     # --- endings ---
     def end(self, logout_at: float | None = None) -> bool:
         """Ending first: the logout time (if any) to the launcher, then `ending`, then the recycle request.
-        Returns False if there is no launcher to ask (nothing is recycled then)."""
+        Returns whether the launcher has everything asked of it: False if there is no launcher (nothing is
+        recycled then), or if a logout time couldn't be written because an earlier ending had already been
+        sent (the process still ends; the caller must not claim the logout happened)."""
         if self.control is None:
             with self._lock:
                 self.ending = self.ending or self.consented_session is not None
             return False
+        kept = True
         if logout_at is not None:
-            self.control.send(tc.LOGOUT, logout_at)
+            kept = self.control.send(tc.LOGOUT, logout_at)
         with self._lock:
             self.ending = True
-        self.control.send(tc.RECYCLE)
-        return True
+        self.control.send(tc.RECYCLE)  # False only when an earlier ending already sent it
+        return kept
 
     # --- live connections ---
     def admit(self) -> int | None:
@@ -501,16 +526,27 @@ class TrialState:
             self._connections[self._next] = None
             return self._next
 
-    def learn(self, connection: int, session_id: str) -> None:
+    def learn(self, connection: int, session_id: str) -> bool:
+        """The session this connection serves (from Streamlit's own first message on it). False if that
+        session was already served on another connection: a session never moves to a second connection in
+        this process (the gate also strips resumption requests), so the gate closes this one (round-1
+        review, blocker 3)."""
         with self._lock:
-            if connection in self._connections and self._connections[connection] is None:
+            if connection not in self._connections:
+                return False
+            if self._sessions.setdefault(session_id, connection) != connection:
+                return False
+            if self._connections[connection] is None:
                 self._connections[connection] = session_id
+            return self._connections[connection] == session_id
 
     def leave(self, connection: int) -> None:
-        """A live connection has closed. If it was the consented one, the process ends."""
+        """A live connection has closed, or is being closed (called again later, it changes nothing). If it
+        was the consented one, the process ends, at once: before anything waits on the browser."""
         with self._lock:
+            present = connection in self._connections
             self._connections.pop(connection, None)
-            consented = connection == self.consented_connection
+            consented = present and connection == self.consented_connection
         if consented:
             self.end()
 
@@ -532,7 +568,7 @@ class TrialState:
             if register is None or not register.owns(session_id, email):
                 return "unavailable"
             mine = [c for c, s in self._connections.items() if s == session_id]
-            if len(self._connections) != 1 or len(mine) != 1:
+            if len(self._connections) != 1 or len(mine) != 1 or self._sessions.get(session_id) != mine[0]:
                 return "tabs"
             self.consented_session = session_id
             self.consented_connection = mine[0]
@@ -564,7 +600,8 @@ class TrialState:
                     or self.consented_connection not in self._connections
                     or attempt is None or attempt.session != session_id or attempt.state != "issued"
                     or self._receiving >= MAX_RECEIVING
-                    or sum(1 for a in self._attempts.values() if a.state == "stored") >= MAX_STORED):
+                    # Room is reserved for uploads still arriving too: stored + receiving never passes the cap.
+                    or self._receiving + sum(1 for a in self._attempts.values() if a.state == "stored") >= MAX_STORED):
                 return False
             attempt.state = "receiving"
             self._receiving += 1
@@ -631,11 +668,18 @@ class TrialState:
         try:
             if self.ending:
                 raise Ending()
-            self.control.send(tc.ARM)
+            # Admission is consistent with ending (round-1 review, blocker 4): the deadline must really be
+            # armed, and the process still not ending once it is. An ending sets `ending` before its recycle,
+            # so either the arm is written before the recycle (and the launcher still ends the process), or
+            # it is refused here and nothing is read.
+            armed = self.control.send(tc.ARM)
             try:
+                if not armed or self.ending:
+                    raise Ending()
                 yield
             finally:
-                self.control.send(tc.DISARM)
+                if armed:
+                    self.control.send(tc.DISARM)
         finally:
             self._slot.release()
 
@@ -695,17 +739,22 @@ def reload_script(generation: str) -> str:
     """The fixed script on every trial page (and the "Clearing" page): every 2 s it asks this copy's
     generation; when it changes (MargenX was restarted) it reloads the page; a refusal or a Cloudflare
     login response (asked for as AJAX, so it is a detectable 401, never followed) sends it to the start,
-    where Cloudflare's login shows if needed; no answer for 30 s reloads anyway. It carries no data."""
+    where Cloudflare's login shows if needed. Each check is given up after 5 s (so checks never pile up);
+    and with no answer for 30 s, whether checks fail or never finish, it reloads anyway (round-1 review
+    warning). It carries no data."""
     if not re.fullmatch(r"[0-9a-f]{32}", generation):
         raise ValueError("not a generation ID")
-    return ("(function(){window.__mxGen='" + generation + "';if(window.__mxPoll)return;var since=null;"
+    return ("(function(){window.__mxGen='" + generation + "';if(window.__mxPoll)return;"
+            "var heard=Date.now(),busy=false;"
             "function go(p){clearInterval(window.__mxPoll);window.location.replace(p);}"
-            "window.__mxPoll=setInterval(function(){fetch('" + GENERATION_PATH + "',{cache:'no-store',"
-            "credentials:'same-origin',redirect:'manual',headers:{'X-Requested-With':'XMLHttpRequest'}})"
+            "window.__mxPoll=setInterval(function(){if(Date.now()-heard>30000){go('/?ended=1');return;}"
+            "if(busy)return;busy=true;var c=new AbortController();var w=setTimeout(function(){c.abort();},5000);"
+            "fetch('" + GENERATION_PATH + "',{cache:'no-store',credentials:'same-origin',redirect:'manual',"
+            "signal:c.signal,headers:{'X-Requested-With':'XMLHttpRequest'}})"
             ".then(function(r){if(r.type==='opaqueredirect'||r.status===401||r.status===403){go('/');return null;}"
             "if(!r.ok){throw new Error('no answer');}return r.text();})"
-            ".then(function(t){if(t===null)return;since=null;if(t.trim()!==window.__mxGen){go('/?ended=1');}})"
-            ".catch(function(){if(since===null){since=Date.now();}else if(Date.now()-since>30000){go('/?ended=1');}});"
+            ".then(function(t){if(t===null)return;heard=Date.now();if(t.trim()!==window.__mxGen){go('/?ended=1');}})"
+            ".catch(function(){}).then(function(){clearTimeout(w);busy=false;});"
             "},2000);})();")
 
 
@@ -912,7 +961,12 @@ class TrialGate:
             # anything else, so every later MargenX refuses this login too; then the recycle request.
             cutoff = now + tc.CUTOFF_MARGIN_SECONDS
             self.register.log_out(claims["email"], now=cutoff)
-            self.state.end(logout_at=cutoff)
+            if not self.state.end(logout_at=cutoff):
+                # The launcher doesn't have this logout's time (round-1 review, blocker 1): never claim it.
+                # The process still ends; "Not allowed." tells the person to press Log out again.
+                with contextlib.suppress(Exception):
+                    await self._refuse(scope, send)
+                return
         else:
             ended = self.register.log_out(claims["email"], now=now)
             end_sessions(ended, self.register, runtime=self.runtime)
@@ -1100,6 +1154,8 @@ class TrialGate:
         if connection is None:
             await self._refuse(scope, send)  # consented (one tab only) or ending: no other live connection
             return
+        if self.state.control is not None:
+            scope = _without_resumption(scope)  # every live connection gets its own new session (blocker 3)
         try:
             await self._serve_admitted(scope, receive, send, claims, token, connection)
         finally:
@@ -1110,10 +1166,14 @@ class TrialGate:
         state = {"ended": False, "watch": None, "rekey": None, "session": None}
 
         async def end():
+            if state["ended"]:
+                return
+            state["ended"] = True  # on the event loop: no other task runs between the check and this
+            # Ending first, browser second (round-1 review, blocker 2): the connection is retired, and if it
+            # was the consented one the launcher is asked to recycle, before waiting on the browser or on
+            # Streamlit's handler, either of which may stall.
+            self.state.leave(connection)
             async with lock:
-                if state["ended"]:
-                    return
-                state["ended"] = True
                 try:
                     await send({"type": "websocket.close", "code": 1008})
                 except Exception:  # the browser already went away
@@ -1141,7 +1201,8 @@ class TrialGate:
                 found = _new_session_id(message.get("bytes"))
                 if found:
                     state["session"] = found
-                    self.state.learn(connection, found)
+                    if not self.state.learn(connection, found):
+                        await end()  # a session already served on another connection: never moved here
             async with lock:
                 if state["ended"]:
                     return  # dropped: the login has ended, or the process is ending
@@ -1167,6 +1228,23 @@ class TrialGate:
             for task in (state["watch"], state["rekey"]):
                 if task is not None:
                     task.cancel()
+
+
+def _without_resumption(scope):
+    """The live connection's scope with its request to resume an earlier session removed (the third entry
+    of Sec-WebSocket-Protocol, which Streamlit reads to resume: starlette_websocket._parse_subprotocols), so
+    Streamlit starts a new session for it. In a copy that takes uploads, a session is served on exactly one
+    connection: a click queued on a closed connection can never act through another (round-1 review,
+    blocker 3). Losing a resumed page costs nothing there: before consent it shows only samples, and after
+    consent a dropped connection ends the whole process anyway."""
+    headers = []
+    for key, value in scope.get("headers", ()):
+        if key.lower() == b"sec-websocket-protocol":
+            entries = [entry.strip() for entry in value.decode("latin-1").split(",")]
+            value = ", ".join(entries[:2]).encode("latin-1")
+        headers.append((key, value))
+    subprotocols = list(scope.get("subprotocols") or ())[:2]
+    return {**scope, "headers": headers, "subprotocols": subprotocols}
 
 
 def _new_session_id(data: bytes | None) -> str | None:

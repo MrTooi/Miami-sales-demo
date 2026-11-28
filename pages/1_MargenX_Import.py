@@ -217,7 +217,9 @@ def _trial_uploads() -> None:
         ui.card_title("Add your QuickBooks reports", "Excel (.xlsx) from QuickBooks Online: one file in each box.")
         pnl = st.file_uploader("Profit and Loss Detail", type=["xlsx"], key="trial-pnl")
         sbcd = st.file_uploader("Sales by Customer Detail (optional)", type=["xlsx"], key="trial-sbcd")
-    chosen = [u for u in (pnl, sbcd) if u is not None]
+    # Each file is named by its box, never by the shop's own file name: no message, title or refusal on the
+    # page can repeat a name the shop chose (uploads plan v7, section 7; round-1 review, blocker 5).
+    chosen = [(label, u) for label, u in zip(ta.TRIAL_FILE_LABELS, (pnl, sbcd)) if u is not None]
     if not chosen:
         ui.step_heading(1, "Add your reports", "QuickBooks Online's Profit and Loss Detail as one Excel file, and "
                         "optionally its Sales by Customer Detail for the same dates.")
@@ -227,11 +229,11 @@ def _trial_uploads() -> None:
     results_area = st.container()
     try:
         with ta.STATE.processing():
-            files = [(u.name, u.getvalue()) for u in chosen]
-            refused = [(name, why) for name, data in files if (why := upload_limits.refusal(name, data))]
+            files = [(label, u.getvalue()) for label, u in chosen]
+            refused = [(label, why) for label, data in files if (why := upload_limits.refusal(label, data))]
             if refused:
-                for name, why in refused:
-                    st.error(f"{ui.md_text(name)}: {why}")
+                for label, why in refused:
+                    st.error(f"{ui.md_text(label.removesuffix('.xlsx'))}: {why}")
                 st.stop()
             found = qflow.sort_files(files)
             if not found.quickbooks or found.other:

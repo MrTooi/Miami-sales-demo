@@ -27,8 +27,12 @@ The unit tests are in `tests/test_trial_release.py` and `tests/test_trial_deploy
 | **Every upload checked before its body is read** | Login, Origin, Streamlit's XSRF token, the consented session, an unused address issued to it, the size; a 120 s deadline | `trial_access.py` (`TrialGate`, the upload store) |
 | **Bad files refused first** | At most 5 MB; an Excel file at most 25 MB unpacked, 100 parts, no part over 1 MB packed more than 100 times | `upload_limits.py` |
 | **Nothing on disk, nothing in logs** | Uploaded parts stay in memory; errors show a plain message and log no file name or content | `trial_app.py`, the page |
+| **No file name on the page** | The trial page calls each file "File in box 1" or "File in box 2"; no refusal, error or title repeats the shop's own file name | the page |
+| **One session, one connection** | A copy that takes uploads never resumes a session on a new connection (a reconnecting tab gets a fresh page), so a click queued on a closed connection can't act through another | `trial_access.py` |
+| **Endings never wait on the browser** | An expired login or a failed key re-check retires the connection, and asks for the recycle, before waiting for the browser or Streamlit | `trial_access.py` |
+| **A logout is never claimed without its time** | A Log out right after End session still reaches the launcher; if it can't, it answers "Not allowed." (press Log out again) | `trial_access.py`, `trial_control.py` |
 
-The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_trial_supervisor.py` and `tests/test_trial_stack.py`. Each check was undone on purpose, one at a time (list on the uploads PR).
+The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_trial_supervisor.py`, `tests/test_trial_stack.py` and `tests/test_trial_review_round1.py` (the round-1 manual review's sequences). Each check was undone on purpose, one at a time (list on the uploads PR).
 
 ## Before the run
 - The uploads PR's manual review has passed on its exact head (PR B's has too), and Alex has approved that commit for the operator-only run in a comment on the uploads PR giving its full hash.
@@ -58,6 +62,10 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
 **Uploads PR,** all of it:
 - **A direct upload before consent fails** (check 1's replay).
 - **Withdrawal against a slow upload:** throttle the browser (developer tools, "Slow 3G"), start uploading the made-up Profit and Loss Detail, and press **End session** before it finishes. The page shows "Clearing…", reloads to a fresh page within seconds (the log: `recycled: session ended`), and **no result from that file ever shows**. Repeat with **Log out**, and with closing the tab.
+- **Log out right after End session:** press **End session**, then **Log out** on the "Clearing…" page before it reloads. Either Cloudflare's logout follows, and the old login is then refused ("Log in again"), or it says "Not allowed." and a second Log out on the fresh page works. Never a logout that lets the old login back in.
+- **No file name on the page:** with the marker-named made-up file, every refusal and every title says "File in box 1" or "File in box 2", never the marker.
+- **A dropped connection before consent:** turn Wi-Fi off and on before pressing "I agree": the tab comes back as a fresh page (samples), not the old one.
+- **The reload check never hangs:** on the "Clearing…" page, block `/_trial/generation` in the developer tools (request blocking): the page still goes to the start within about 30 s.
 - **Broken, oversized and highly compressed files:** each gets its plain refusal; a file that isn't a QuickBooks report gets "MargenX's trial reads only...". Nothing else happens.
 - **A slow or interrupted upload:** an upload throttled past 120 s is refused; turning Wi-Fi off mid-upload ends the session (recycled; the page reloads when back).
 - **The limits:** 5 MB per file, 25 MB unpacked, 2 files held, 4 upload addresses per session ("End session to start again"), one reading at a time.

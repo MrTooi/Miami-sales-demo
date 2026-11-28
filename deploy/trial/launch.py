@@ -104,7 +104,7 @@ STOP_NOW_SIGNAL = signal.SIGUSR1  # the operator's stop-now (stop_now.py)
 HELD_SIGNALS = (*STOP_SIGNALS, STOP_NOW_SIGNAL)
 READY_SECONDS = 60
 STOP_SECONDS = 5
-POLL_SECONDS = 0.5
+POLL_SECONDS = 0.1  # how often the launcher reads MargenX's control pipe and checks both programs
 
 EXIT_STOPPED_BY_HOST = 0
 EXIT_PROGRAM_STOPPED = 1  # no longer returned since the uploads PR: the launcher waits for the host instead
@@ -293,6 +293,7 @@ class Generation:
         self.armed_at: float | None = None
         self.memory_checked = 0.0
         self.reached_end = False
+        self.read_failed = False  # a read error on the pipe: not a clean end, so never an explained death
 
     def read(self, now: float, limit: int = tc.DRAIN_BYTES) -> None:
         """Read what is waiting on the pipe (never blocking), and note heartbeats and armed work."""
@@ -303,20 +304,21 @@ class Generation:
             except BlockingIOError:
                 break
             except OSError:
-                self.reached_end = True
+                self.read_failed = True  # unexplained (round-1 review warning), never taken as the pipe's end
                 break
             if not data:
                 self.reached_end = True
                 break
             got += len(data)
-            alive_before = self.reader.alive
-            self.reader.feed(data)
-            if self.reader.alive != alive_before:
-                self.last_alive = now
-        if self.reader.armed and self.armed_at is None:
-            self.armed_at = now
-        elif not self.reader.armed:
-            self.armed_at = None
+            # Each word in its order (round-1 review warning): a `disarm` then `arm` read together starts
+            # a new deadline now, never keeping the earlier run's start time.
+            for word in self.reader.feed(data):
+                if word == tc.ALIVE:
+                    self.last_alive = now
+                elif word == tc.ARM:
+                    self.armed_at = now
+                elif word == tc.DISARM:
+                    self.armed_at = None
 
     def drain(self, seconds: float = tc.DRAIN_SECONDS, limit: int = tc.DRAIN_BYTES) -> bool:
         """After MargenX's death: read its pipe to the end (the write end closes with the process group).
@@ -335,13 +337,14 @@ class Generation:
             except BlockingIOError:
                 continue
             except OSError:
+                self.read_failed = True
                 break
             if not data:
                 self.reached_end = True
                 break
             got += len(data)
             self.reader.feed(data)
-        return self.reached_end and got <= limit
+        return self.reached_end and not self.read_failed and got <= limit
 
     def close(self) -> None:
         try:
@@ -401,6 +404,8 @@ class Supervisor:
         generation.read(now)
         if generation.reader.invalid:
             return "a malformed control message"
+        if generation.read_failed:
+            return "a control pipe read error"
         if generation.reader.recycle:
             return "session ended"
         if generation.proc.poll() is not None:

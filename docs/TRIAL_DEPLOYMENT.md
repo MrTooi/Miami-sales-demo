@@ -1,6 +1,8 @@
 # The website trial: setup, operator-only test copy and stop procedure (PR A2 and PR B, issue #131)
 
-**Status:** this is the recipe. **Nothing is deployed, bought or switched on by this document or its PR.** Trial uploads are off in the code (PR #137): a copy shows MargenX's made-up samples only, until the PR that switches uploads on.
+**Status:** this is the recipe. **Nothing is deployed, bought or switched on by this document or its PR**, and no shop's real file has been used.
+- **What the code does on this branch (the uploads PR, #152):** a trial copy started by the launcher can take the invited person's own QuickBooks files, after they press "I agree" in one tab, with the checks in section 8. Without the launcher (a laptop, a test), it still shows the made-up samples only.
+- **What is still off:** nothing runs online until Alex says so. Real shop files also wait for the full release run on the uploads PR's exact head (`docs/TRIAL_RELEASE_CHECKS.md`), Render's and Cloudflare's written answers on what they keep, the signed terms, and Alex's yes for each shop. Until then, only made-up files are used, on the operator-only copy.
 
 **What the operator-only test copy is (D-009, part 1):** MargenX online behind Cloudflare Access, with **only Alex invited** (his exact email) and **made-up files only**. No shop can reach it. **What a shop's copy needs:** D-009 part 2 and D-008, in their order, with the invite added last. This document doesn't cover shop copies beyond the stop procedure.
 
