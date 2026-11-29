@@ -18,12 +18,14 @@ finished, delivered or resumed. Here:
   connection** in a copy that takes uploads: the gate removes every request to resume a session, and a
   connection reporting a session already served elsewhere is closed, so a click queued on a closed
   connection can never grant through another one.
+  A samples-only copy (no launcher) lets a reconnecting tab resume its session, as before.
 - **Every ending is "ending first, browser second":** Log out first sends the launcher the logout time;
   then `ending` is set and the launcher is asked to recycle; only then is the browser answered. If the
   launcher can't be told, MargenX kills itself; a Log out whose time can't reach the launcher because an
   earlier ending was already sent answers "Not allowed." (never a logout it can't stand behind). A
-  connection's own ending (expiry, a failed key re-check) retires it, and recycles if it was the consented
-  one, before anything waits on the browser or on Streamlit. Processing starts only once its deadline is
+  connection's ending, whichever way it comes (the gate's own: expiry, a failed key re-check; Streamlit
+  closing it; the browser's disconnect; the handler returning or raising), retires it, and recycles if it
+  was the consented one, before anything waits on the browser or on Streamlit's own cleanup. Processing starts only once its deadline is
   really armed with the launcher and the process is still not ending. While `ending` is set, no upload is accepted or handed on,
   nothing is stored, no processing starts and nothing more is sent on any live connection.
 - **An upload** (`PUT /_stcore/upload_file/<session>/<file>`) goes on only if, before the body is read at
@@ -130,6 +132,9 @@ KEY_RECHECK_SECONDS = 60.0
 END_PATH = "/_trial/end"
 # The names the trial page gives the shop's two files, by box (never the shop's own file names).
 TRIAL_FILE_LABELS = ("File in box 1.xlsx", "File in box 2.xlsx")
+ADDRESSES_USED_UP = ("You've added files {n} times in this session, the most MargenX allows. To add another file, "
+                     "press **End session and clear everything**, then press **I agree** again on the fresh page.")
+ADDRESSES_NOTE = "You can add a file up to {n} times in one session; after that, End session starts a fresh one."
 GENERATION_PATH = "/_trial/generation"
 # A file at most this size (job_intake's own limit); a request body at most this plus room for its framing.
 MAX_UPLOAD_FILE = 5_000_000
@@ -179,7 +184,9 @@ CLEARING_PAGE = (
     "<title>MargenX</title></head><body style='font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;"
     "padding:0 1rem;color:#0E241B'><h1 style='font-size:1.3rem'>Clearing&hellip; one moment</h1>"
     "<p>MargenX is clearing your session. This page reloads by itself.</p>"
-    "<script>{script}</script></body></html>"
+    "<form method='post' action='/_trial/logout'><button type='submit' style='font:inherit;cursor:pointer;"
+    "background:#fff;color:#0E241B;border:1px solid #9FB2AB;border-radius:10px;padding:.5rem 1rem'>Log out</button>"
+    "</form><script>{script}</script></body></html>"
 )
 
 
@@ -534,7 +541,9 @@ class TrialState:
         with self._lock:
             if connection not in self._connections:
                 return False
-            if self._sessions.setdefault(session_id, connection) != connection:
+            # Only a copy that takes uploads (one with the launcher) keeps a session on one connection; a
+            # samples-only copy lets Streamlit resume a session after a reconnect, as before (round-2 follow-up).
+            if self._sessions.setdefault(session_id, connection) != connection and self.control is not None:
                 return False
             if self._connections[connection] is None:
                 self._connections[connection] = session_id
@@ -590,6 +599,13 @@ class TrialState:
             for file_id in ids:
                 self._attempts[file_id] = Attempt(session_id)
         return ids
+
+    def addresses_left(self, session_id: str | None) -> int:
+        """How many more upload addresses this session can be given (the page says what to do at 0)."""
+        with self._lock:
+            if self.ending or session_id is None or session_id != self.consented_session:
+                return 0
+            return max(0, MAX_ADDRESSES - len(self._attempts))
 
     def begin_upload(self, session_id: str, file_id: str) -> bool:
         """Before any body is read: the consented session, its connection live, an unused address issued to
@@ -1203,6 +1219,10 @@ class TrialGate:
                     state["session"] = found
                     if not self.state.learn(connection, found):
                         await end()  # a session already served on another connection: never moved here
+            if message["type"] == "websocket.close":
+                # Streamlit closing the connection itself (round-2 review, B2): the connection is retired, and
+                # the process recycled if it was the consented one, before waiting for the lock or the browser.
+                self.state.leave(connection)
             async with lock:
                 if state["ended"]:
                     return  # dropped: the login has ended, or the process is ending
@@ -1215,6 +1235,11 @@ class TrialGate:
             if state["ended"]:
                 return {"type": "websocket.disconnect", "code": 1008}
             message = await receive()
+            if message["type"] == "websocket.disconnect":
+                # The browser has gone (round-2 review, B2): retired, and recycled if it was the consented
+                # connection, before Streamlit sees the disconnect and runs its cleanup, which may stall.
+                self.state.leave(connection)
+                return message
             if message["type"] == "websocket.receive" and (self._ended(claims) or self.state.ending
                                                            or not _fair_request(message.get("bytes"))):
                 await end()  # an ended login, an ending process, or an address request for more than one file

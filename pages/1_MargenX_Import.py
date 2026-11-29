@@ -217,8 +217,13 @@ def _trial_uploads() -> None:
         ui.card_title("Add your QuickBooks reports", "Excel (.xlsx) from QuickBooks Online: one file in each box.")
         pnl = st.file_uploader("Profit and Loss Detail", type=["xlsx"], key="trial-pnl")
         sbcd = st.file_uploader("Sales by Customer Detail (optional)", type=["xlsx"], key="trial-sbcd")
-    # Each file is named by its box, never by the shop's own file name: no message, title or refusal on the
-    # page can repeat a name the shop chose (uploads plan v7, section 7; round-1 review, blocker 5).
+        if ta.STATE.addresses_left(TRIAL_SID) == 0:
+            st.warning(ta.ADDRESSES_USED_UP.format(n=ta.MAX_ADDRESSES))  # instead of only the box's own refusal
+        else:
+            st.caption(ta.ADDRESSES_NOTE.format(n=ta.MAX_ADDRESSES))
+    # Each file is named by its box, never by the shop's own file name: no message, title or refusal MargenX
+    # writes on the page can repeat a name the shop chose (uploads plan v7, section 7; round-1 review, blocker 5).
+    # The upload box itself (Streamlit's widget, in the browser) still lists the file the person picked.
     chosen = [(label, u) for label, u in zip(ta.TRIAL_FILE_LABELS, (pnl, sbcd)) if u is not None]
     if not chosen:
         ui.step_heading(1, "Add your reports", "QuickBooks Online's Profit and Loss Detail as one Excel file, and "
