@@ -2,8 +2,9 @@
 
 1. A QuickBooks report exported on the cash basis gets its own plain refusal in the trial, saying what to do (export it
    on the accrual basis), and nothing from it is read.
-2. A file over 5,000,000 bytes is refused before MargenX reads any of it, so the upload box shows its own error:
-   the page says what the limit is and what to do, next to the boxes.
+2. A file over 5,000,000 bytes is refused by the upload itself (before any of it is received when its request is over
+   5,065,536 bytes; otherwise by the upload store, unstored), so it never reaches the page and the upload box shows its
+   own error: the page says what the limit is and what to do, next to the boxes.
 
 The page in trial mode with the trial state replaced, as in tests/test_trial_uploads.py. Every file is made up.
 """

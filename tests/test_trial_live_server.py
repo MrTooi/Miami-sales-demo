@@ -6,7 +6,9 @@ image builds it), the real trial gate and upload store, and a real control pipe 
 network that stops moving: from a chosen moment, it never completes the sends it is asked to stall (and ignores
 cancellation, as a stuck transport or a stuck cleanup would). Each case: the consented tab's connection starts
 closing while that is stalled; the copy must still ask for its recycle at once, and another upload must be refused.
-Everything is made up; nothing leaves this machine.
+Round-4 review, blocker 1: with a report already stored, a request for upload addresses naming no file (what the pinned
+upload box sends after refusing an oversized file in the browser) gets Streamlit's empty answer and ends nothing; one
+naming two files still recycles. Everything is made up; nothing leaves this machine.
 """
 import json
 import os
@@ -121,6 +123,34 @@ DRIVER = textwrap.dedent(r'''
         out["before"] = await upload(session, first)  # the consented tab's upload works
         later = store.get_upload_urls(session, ["r.xlsx"])[0].file_id
         generation = ta.STATE.generation
+        if case in ("empty", "two"):
+            # Round-4 review, blocker 1: what the pinned upload box sends after refusing a file in the browser
+            # (no file named), or a request for two files, with the report from box 1 already stored.
+            ask = BackMsg()
+            ask.file_urls_request.request_id = "r1"
+            ask.file_urls_request.session_id = session
+            ask.file_urls_request.file_names.extend([] if case == "empty" else ["a.xlsx", "b.xlsx"])
+            await ws.send(ask.SerializeToString())
+            out["answer"] = None
+            until = time.monotonic() + 10
+            try:
+                while out["answer"] is None and time.monotonic() < until:
+                    msg = ForwardMsg.FromString(await asyncio.wait_for(ws.recv(), 10))
+                    if msg.WhichOneof("type") == "file_urls_response" and msg.file_urls_response.response_id == "r1":
+                        out["answer"] = len(msg.file_urls_response.file_urls)
+            except Exception:
+                out["answer"] = "closed"
+            waited = time.monotonic() + (5 if case == "two" else 1)
+            while "recycle" not in pipe_words() and time.monotonic() < waited:
+                await asyncio.sleep(0.05)
+            out["words"] = pipe_words()
+            out["ending"] = ta.STATE.ending
+            out["first_stored"] = ta.STATE.stored(first)
+            out["after"] = await upload(session, later)  # the session's next file
+            out["stored"] = ta.STATE.stored(later)
+            out["same_generation"] = ta.STATE.generation == generation
+            print("RESULT " + json.dumps(out), flush=True)
+            os._exit(0)
         if case == "close":
             stall["close"] = True
             # Not a valid message: Streamlit refuses it by closing the connection (code 1002); that close stalls.
@@ -172,6 +202,25 @@ class LiveServerStallTests(unittest.TestCase):
 
     def test_the_browser_going_away_while_streamlits_cleanup_is_stuck_recycles_at_once(self):
         self.check(self.run_case("cleanup"))
+
+    def test_a_request_naming_no_file_gets_an_empty_answer_and_keeps_the_report(self):
+        # Round-4 review, blocker 1: the upload box's request after it refuses an oversized file in the browser.
+        result = self.run_case("empty")
+        self.assertEqual(("granted", 204), (result["granted"], result["before"]))
+        self.assertEqual(0, result["answer"])  # Streamlit's own empty answer
+        self.assertNotIn("recycle", result["words"])
+        self.assertFalse(result["ending"])
+        self.assertTrue(result["first_stored"])  # the report in box 1 is still there
+        self.assertEqual(204, result["after"])  # and the session takes its next file
+        self.assertTrue(result["stored"])
+        self.assertTrue(result["same_generation"])
+
+    def test_a_request_naming_two_files_still_recycles(self):
+        result = self.run_case("two")
+        self.assertIn("recycle", result["words"])
+        self.assertTrue(result["ending"])
+        self.assertFalse(result["first_stored"])
+        self.assertEqual(403, result["after"])
 
 
 if __name__ == "__main__":

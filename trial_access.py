@@ -172,10 +172,12 @@ QUICKBOOKS_ONLY = ("MargenX's trial reads only QuickBooks Online's Profit and Lo
 CASH_BASIS = ("{box} is a QuickBooks report exported on the cash basis, so MargenX didn't read it: MargenX reads "
               "QuickBooks reports on the accrual basis only. In QuickBooks Online, run the report again with "
               "**Accounting method: Accrual** (step 2 of your guide), export it to Excel, and add that file instead.")
-# Next to the upload boxes: a file over the limit is refused before MargenX reads any of it, so the box shows its own
-# error, never MargenX's words; this says what the limit is and what to do (PR #152 release-run preparation).
+# Next to the upload boxes. A file over the limit is refused by the upload itself, before MargenX's page gets it, so the
+# box shows its own error, never MargenX's words; this says what the limit is and what to do. (An upload whose request is
+# over MAX_UPLOAD_BODY is refused before any of it is received; one with a file just over MAX_UPLOAD_FILE is received
+# into memory, then refused by the upload store, never stored, so never read as a report: round-4 review, blocker 2.)
 SIZE_NOTE = ("Each file can be at most 5 MB (5,000,000 bytes). For a bigger file the box shows an error and MargenX "
-             "doesn't read it: export a shorter date range from QuickBooks instead.")
+             "doesn't use it: export a shorter date range from QuickBooks instead.")
 # A login older than the cutoff (after a logout, or after MargenX was restarted unexpectedly): a way back in.
 ENDED_PAGE = (
     "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
@@ -1249,7 +1251,7 @@ class TrialGate:
                 return message
             if message["type"] == "websocket.receive" and (self._ended(claims) or self.state.ending
                                                            or not _fair_request(message.get("bytes"))):
-                await end()  # an ended login, an ending process, or an address request for more than one file
+                await end()  # an ended login, an ending process, or an address request for two files or more
             if state["ended"] and message["type"] != "websocket.disconnect":
                 return {"type": "websocket.disconnect", "code": 1008}
             return message
@@ -1295,8 +1297,11 @@ def _new_session_id(data: bytes | None) -> str | None:
 
 
 def _fair_request(data: bytes | None) -> bool:
-    """False for a request for upload addresses naming anything but exactly one file: the connection is then
-    closed before any answer is built (uploads plan v7, section 3). Other messages pass unchanged."""
+    """False for a request for upload addresses naming more than one file: the connection is then closed before
+    any answer is built (uploads plan v7, section 3). A request naming no file passes: the pinned upload box sends
+    one after refusing a file in the browser (over its own size limit), and ending the session for it would clear
+    the shop's work (PR #152 round-4 review, blocker 1). Streamlit answers it with an empty list: TrialState.issue
+    records nothing unless exactly one file is named. Other messages pass unchanged."""
     if not data:
         return True
     try:
@@ -1306,7 +1311,7 @@ def _fair_request(data: bytes | None) -> bool:
     except Exception:
         return True  # not ours to judge: Streamlit reads it (and refuses what it can't parse)
     if msg.WhichOneof("type") == "file_urls_request":
-        return len(msg.file_urls_request.file_names) == 1
+        return len(msg.file_urls_request.file_names) <= 1
     return True
 
 
