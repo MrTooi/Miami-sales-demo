@@ -89,7 +89,7 @@ class CsvColourTests(unittest.TestCase):
         summary = mi.summarize(report)
         self.assertEqual(("—", ""), ui._margin_card(summary, D("30"))[1::2])
         customers = html_of(ui._customers, report, D("30"))
-        self.assertIn('<div class="mg">—</div>', customers)
+        self.assertIn('<div class="mg none">—</div>', customers)  # "none": no colour rule touches it
         self.assertNotIn("below", html_of(ui._jobs, report, summary, D("30")))
 
     def test_nothing_is_hidden_or_reordered(self):

@@ -771,8 +771,10 @@ class TypeOnly(logging.Filter):
 # restarting never shows it: one whose own live connection has opened before in this tab session (a sessionStorage
 # flag, which survives a reload of the same tab and nothing else), or a page loaded with "?ended=1" (the reload
 # after End session).
-SECOND_TAB_MESSAGE = ("MargenX is already open in another tab. Close this tab and use the other one, or press End "
-                      "session there to start fresh.")
+# Worded so it is honest in every case the script can't tell apart (a refused second tab, or a first load whose
+# connection is very slow): "may" (the PR #154 review, warning 1).
+SECOND_TAB_MESSAGE = ("MargenX may already be open in another tab. If it is, close this tab and use the other one, or "
+                      "press End session there. If not, wait a moment or reload this page.")
 SECOND_TAB_SCRIPT = (
     "<script>(function(){if(window.__mxTabs)return;window.__mxTabs=1;"
     "var W=window.WebSocket,opened=false,failed=0,start=Date.now(),box=null,asking=false,was=false;"

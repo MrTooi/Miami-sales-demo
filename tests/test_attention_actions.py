@@ -25,7 +25,9 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import job_profit as jp  # noqa: E402
 import marginx_insights as mi  # noqa: E402
 import marginx_ui as ui  # noqa: E402
+import quickbooks_figures as qf  # noqa: E402
 import quickbooks_fixtures as fx  # noqa: E402
+import quickbooks_results as qr  # noqa: E402
 from test_marginx_ui import report_from  # noqa: E402
 
 PAGE = HERE.parent / "pages" / "1_MargenX_Import.py"
@@ -141,7 +143,11 @@ class NoLaborAnswerTests(unittest.TestCase):
         j1 = j1[:j1.index("</summary>")]
         self.assertIn(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', j1)  # beside the job, in its own row
         self.assertIn('<span class="mx-tag complete">Complete</span>', j1)
-        self.assertNotIn(ui.NO_LABOR_FINAL, html[:html.index("· J-1</small>")])  # only beside that job
+        # Beside that job only: in its row and in its customer's breakdown (the PR #154 review, warning 4).
+        self.assertEqual(2, html.count(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>'))
+        x_block = html[html.index('<div class="n">X (fictional)<'):]
+        x_block = x_block[:x_block.index("</details>")]
+        self.assertIn(f'Job · J-1<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', x_block)
         # Still held back for another reason: it says only that the answer was given, never "Final".
         invoices, costs = read(SALES, COSTS + "B-9,10/03/2026,Paper (fictional),,Materials,5.00\n")
         report = jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"}))
@@ -189,9 +195,10 @@ class CsvFixItTests(unittest.TestCase):
         self.at, self.paths, self.tmp = page()
         self.addCleanup(self.tmp.cleanup)
 
-    def fix(self, job_title, choice, fresh=True):
+    def fix(self, job_key, choice, fresh=True):
+        """Fix it on the line about this job (its key, "check:J-1": what the line is about, not its words)."""
         at = self.at
-        button(at, "Fix it", contains=ui.row_id(job_title)).click().run()
+        button(at, "Fix it", contains=ui.row_id(job_key)).click().run()
         self.assertFalse(at.exception, at.exception)
         question = next(r for r in at.radio if r.label == "Did this job have labor?")
         self.assertEqual([ui.NO_LABOR_CHOICES[k] for k in (ui.NO_LABOR_NONE, ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE)],
@@ -207,12 +214,12 @@ class CsvFixItTests(unittest.TestCase):
         self.assertEqual("Provisional", status_of(at, "J-1")[0])
         before = cards(at)
         self.assertIn("From all 3 jobs · some still need a check", before)
-        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        self.fix("check:J-1", ui.NO_LABOR_NONE)
         self.assertEqual(("Complete", "$70.00"), status_of(at, "J-1"))
         self.assertEqual("Provisional", status_of(at, "J-2")[0])  # its $0.00 labor line isn't cleared
         page_html = html(at)
         self.assertIn(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', page_html)  # beside the job
-        self.assertEqual(1, page_html.count('<span class="mx-ans">'))  # beside J-1 only
+        self.assertEqual(2, page_html.count('<span class="mx-ans">'))  # beside J-1 only: its row and its customer
         # In the details too, with a way to take it back.
         self.assertIn(f"Job J-1: {ui.NO_LABOR_FINAL}.", [m.value for m in at.markdown])
         self.assertTrue(any("You said 1 job(s) had no labor: J-1." in c.value for c in at.caption))
@@ -228,12 +235,12 @@ class CsvFixItTests(unittest.TestCase):
 
     def test_the_other_answers_keep_the_hold(self):
         for n, choice in enumerate((ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE)):
-            self.fix("Job J-1 needs a check", choice, fresh=n == 0)  # the second time, the first answer shows
+            self.fix("check:J-1", choice, fresh=n == 0)  # the second time, the first answer shows
             self.assertEqual("Provisional", status_of(self.at, "J-1")[0], choice)
             self.assertNotIn(ui.NO_LABOR_FINAL, html(self.at))
 
     def test_a_changed_file_asks_again(self):
-        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        self.fix("check:J-1", ui.NO_LABOR_NONE)
         self.assertEqual("Complete", status_of(self.at, "J-1")[0])
         self.paths[1].write_text(COSTS + "B-7,10/23/2026,Paper (fictional),J-3,Materials,1.00\n", encoding="utf-8")
         self.at.run()
@@ -242,7 +249,7 @@ class CsvFixItTests(unittest.TestCase):
         self.assertNotIn(ui.NO_LABOR_FINAL, html(self.at))
 
     def test_taking_the_answer_back(self):
-        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        self.fix("check:J-1", ui.NO_LABOR_NONE)
         button(self.at, "Take back").click().run()
         self.assertEqual("Provisional", status_of(self.at, "J-1")[0])
 
@@ -262,10 +269,11 @@ class MoreJobsFixItTests(unittest.TestCase):
     def test_every_job_without_labor_can_be_answered_on_the_page(self):
         at = self.at
         self.assertFalse(at.exception, at.exception)
-        own = [f"Job J-{n} needs a check" for n in (1, 2, 3)]
+        own = [f"check:J-{n}" for n in (1, 2, 3)]
         fixable = {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"}
-        self.assertEqual({ui.row_id(t) for t in own} | {ui.row_id("2 more jobs need a check")}, fixable)
-        button(at, "Fix it", contains=ui.row_id("2 more jobs need a check")).click().run()
+        self.assertEqual({ui.row_id(k) for k in own} | {ui.row_id("more-check")}, fixable)
+        self.assertIn("2 more jobs need a check", html(at))
+        button(at, "Fix it", contains=ui.row_id("more-check")).click().run()
         self.assertFalse(at.exception, at.exception)
         asked = [r for r in at.radio if r.label == "Did this job have labor?"]
         self.assertEqual(["J-4", "J-5"], [r.key.split("-", 3)[3] for r in asked])  # the 4th and the 5th job
@@ -279,12 +287,13 @@ class MoreJobsFixItTests(unittest.TestCase):
         # The panel stays open for the one left, under the line's new count.
         asked = [r.key.split("-", 3)[3] for r in at.radio if r.label == "Did this job have labor?"]
         self.assertEqual(["J-4"], asked)
-        self.assertTrue(any(b.label == "Close" and ui.row_id("1 more job needs a check") in b.key for b in at.button))
+        self.assertTrue(any(b.label == "Close" and ui.row_id("more-check") in b.key for b in at.button))
+        self.assertIn("1 more job needs a check", html(at))
         self.assertNotIn("1 more jobs need a check", html(at))  # the singular, said right
 
     def test_the_other_answers_keep_the_4th_job_on_needs_a_check(self):
         at = self.at
-        button(at, "Fix it", contains=ui.row_id("2 more jobs need a check")).click().run()
+        button(at, "Fix it", contains=ui.row_id("more-check")).click().run()
         for choice in (ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE):
             next(r for r in at.radio if r.key.endswith("-J-4")).set_value(choice).run()
             next(b for b in at.button if b.label == "Save answer" and b.key.endswith("-J-4")).click().run()
@@ -301,7 +310,7 @@ class GotItTests(unittest.TestCase):
         before_tables = [d.value.to_csv() for d in at.dataframe]
         attention = next(e for e in at.expander if e.label.startswith("What needs your attention"))
         count = int(re.search(r"\((\d+)\)", attention.label).group(1))
-        button(at, "Got it", contains=ui.row_id(title)).click().run()
+        button(at, "Got it", contains=ui.row_id("loss:J-105")).click().run()
         self.assertFalse(at.exception, at.exception)
         attention = next(e for e in at.expander if e.label.startswith("What needs your attention"))
         self.assertEqual(f"What needs your attention ({count - 1})", attention.label)
@@ -318,9 +327,8 @@ class GotItTests(unittest.TestCase):
         at, _, tmp = page(sample_set="demo")
         self.addCleanup(tmp.cleanup)
         got = {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Got it"}
-        report_titles = ["Class schedule banners · J-108 needs a check"]
-        self.assertFalse(got & {ui.row_id(t) for t in report_titles})
-        self.assertIn(ui.row_id("Class schedule banners · J-108 needs a check"),
+        self.assertNotIn(ui.row_id("check:J-108"), got)
+        self.assertIn(ui.row_id("check:J-108"),
                       {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"})
 
 
@@ -332,7 +340,7 @@ class QuickBooksFixItTests(unittest.TestCase):
         self.assertIn(line, fx.messages(at))
         top = [r.key for r in at.radio if r.label == "Your answer"]
         self.assertEqual(1, len(top))  # the first question, at the top
-        button(at, "Fix it", contains=ui.row_id(line)).click().run()
+        button(at, "Fix it", contains=qr.line_id("held", "Profit and Loss Detail", 20)).click().run()
         self.assertFalse(at.exception, at.exception)
         asked = [r for r in at.radio if r.label == "Your answer" and "account" in r.key]
         self.assertEqual(1, len(asked))  # once, inside the line: never twice on the page
@@ -354,14 +362,15 @@ class QuickBooksFixItTests(unittest.TestCase):
                 "to $0 or less (credits included), so its profit may be misstated.")
         jobs_key = next(r.key for r in at.radio if r.label == "Your answer")
         self.assertIn("-jobs-", jobs_key)  # the sub-customers question is the one at the top
-        button(at, "Fix it", contains=ui.row_id(line)).click().run()
+        line_key = qr.line_id("report", "Profit and Loss Detail", qf.NO_JOB_COSTS_HOLD, line)
+        button(at, "Fix it", contains=line_key).click().run()
         self.assertFalse(at.exception, at.exception)
         keys = [r.key for r in at.radio if r.label == "Your answer"]
         self.assertEqual(1, keys.count(jobs_key))  # once: inside the line now
         self.assertEqual(len(keys), len(set(keys)))
         self.assertTrue(any("-jobs-" not in k for k in keys), keys)  # the top moved on to the next question
         # Closing it puts it back at the top.
-        button(at, "Close", contains=ui.row_id(line)).click().run()
+        button(at, "Close", contains=line_key).click().run()
         self.assertEqual(jobs_key, next(r.key for r in at.radio if r.label == "Your answer"))
 
 
@@ -370,10 +379,11 @@ class QuickBooksFixItTests(unittest.TestCase):
         at = up.page({"pnl.xlsx": up.made_up_pnl()})
         first = "$1,000.00 held · Row 16 is a cost, but whether it's a job cost or overhead isn't known yet."
         second = "$2,100.00 held · Row 17 is a cost, but whether it's a job cost or overhead isn't known yet."
-        button(at, "Fix it", contains=ui.row_id(second)).click().run()
+        first, second = (qr.line_id("held", "Profit and Loss Detail", row) for row in (16, 17))
+        button(at, "Fix it", contains=second).click().run()
         self.assertFalse(at.exception, at.exception)
-        self.assertEqual([ui.row_id(second)], [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Close"])
-        self.assertIn(ui.row_id(first), [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"])
+        self.assertEqual([second], [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Close"])
+        self.assertIn(first, [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"])
         self.assertEqual(1, len([r for r in at.radio if r.label == "Your answer" and "account" in r.key]))
 
 

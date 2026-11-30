@@ -255,7 +255,8 @@ FIX_SECOND_REPORT = ("Add the Sales by Customer Detail for the same dates, next 
                      "MargenX can check the sales.")
 FIX_ABOVE = ("Answering the questions above about your costs may fix this. If it doesn't, fix it in QuickBooks and "
              "export the report again.")
-HERE, ABOVE, QUICKBOOKS, SECOND_REPORT = "here", "above", "quickbooks", "second report"
+FIX_LAST = "Answer the other questions above first; this confirmation comes last."
+HERE, ABOVE, LAST, QUICKBOOKS, SECOND_REPORT = "here", "above", "last", "quickbooks", "second report"
 ATTENTION_NOTE = ("Each figure marked \"Needs a check\" waits on one of these. Answer the questions, or fix the report "
                   "in QuickBooks and export it again.")
 
@@ -352,7 +353,8 @@ def question_for(hold: qf.Hold, questions: tuple, who: dict | None = None,
     if hold.kind == qf.COVERAGE_HOLD:
         return first(qq.COVERAGE)
     if hold.kind == qf.JOB_COSTS_HOLD:
-        return first(qq.JOB_COSTS)
+        # J1 is asked last: never offered while any other question is open (the PR #154 review, warning 3).
+        return first(qq.JOB_COSTS) if all(q.kind == qq.JOB_COSTS for q in questions) else None
     if hold.kind == qf.NO_JOB_COSTS_HOLD:
         if not who or hold not in who or not lines:
             return None
@@ -385,6 +387,8 @@ def fix_for(hold: qf.Hold, questions: tuple, who: dict | None = None, lines: dic
     answered or cleared here: this only points the owner at the question that already exists."""
     if question_for(hold, questions, who, lines) is not None:
         return HERE
+    if hold.kind == qf.JOB_COSTS_HOLD and any(q.kind == qq.JOB_COSTS for q in questions):
+        return LAST
     if hold.kind == qf.NO_JOB_COSTS_HOLD and any(q.kind in (qq.JOBS, qq.ACCOUNT, qq.LINE) for q in questions):
         return ABOVE
     if hold.row is None and hold.kind == "" and hold.reason == qf.ONE_REPORT:
@@ -420,7 +424,7 @@ def wrong_html(figs: dict, questions: tuple = (), who: dict | None = None, lines
         return ""
     groups = [(HERE, f'<b class="fixh">{FIX_HERE}</b> answer the questions about it above, in MargenX. '
                      f'<a href="#{QUESTIONS_ANCHOR}">Go to the questions ↑</a>'),
-              (ABOVE, escape(FIX_ABOVE)), (SECOND_REPORT, escape(FIX_SECOND_REPORT)),
+              (ABOVE, escape(FIX_ABOVE)), (LAST, escape(FIX_LAST)), (SECOND_REPORT, escape(FIX_SECOND_REPORT)),
               (QUICKBOOKS, escape(FIX_QUICKBOOKS))]
     out = []
     for where, how in groups:
@@ -457,6 +461,20 @@ def _sub(figs: dict) -> str:
     return f'<div class="mx-sub">{escape(text)}</div>'
 
 
+def margin_status_html(sales: qf.Figure, profit: qf.Figure) -> str:
+    """The margin card's status, from the two figures it is made of, with their own words from cell(): "Complete"
+    when both are; otherwise the "Needs a check" chip and what's held or unknown for each one that isn't final. No
+    amount is ever made up for what's missing (the PR #154 review, blocker 1)."""
+    parts = []
+    for label, figure in (("Profit after job costs", profit), ("Sales", sales)):
+        final, detail = status(figure)
+        if not final:
+            parts.append(f"{label}: {detail}")
+    if not parts:
+        return f'<span class="mx-chip ok">{FINAL}</span>'
+    return f'<span class="mx-chip">{NOT_FINAL}</span> {escape(" · ".join(parts))}'
+
+
 def _metric_cards(figures: qf.Figures, target: Decimal | None = None) -> str:
     company = figures.company
     sales, profit = company["sales"], company["profit_after_job_costs"]
@@ -474,7 +492,7 @@ def _metric_cards(figures: qf.Figures, target: Decimal | None = None) -> str:
     if share == "—":
         share_note = f"Sales add up to {money(sales.amount)}, so there's no margin to show"
     else:
-        share_note = "After job costs, before overhead" + ("" if final else " · sales or job costs still need a check")
+        share_note = "After job costs, before overhead"
     unit, groups, lost, maybe = losing(figures)
     complete = [k for k, f in groups.items() if f["profit_after_job_costs"].status == qp.COMPLETE]
     if complete:
@@ -491,7 +509,8 @@ def _metric_cards(figures: qf.Figures, target: Decimal | None = None) -> str:
                        f'<div class="st">{status_html(sales)}</div>'),
         ui.metric_card("Profit after job costs", escape(money(profit.amount)), "", tone(profit),
                        f'<div class="st">{status_html(profit)}</div>{tip}'),
-        ui.metric_card("Profit margin", escape(share), share_note, share_cls),
+        ui.metric_card("Profit margin", escape(share), share_note, share_cls,
+                       f'<div class="st">{margin_status_html(sales, profit)}</div>'),
         ui.metric_card(f"{unit.capitalize()}s losing money", count, " · ".join(notes), count_cls),
     ]
     return f'<div class="mx-grid">{"".join(cards)}</div>'
@@ -521,6 +540,13 @@ def _item(level: str, title: str, detail: str = "") -> str:
             f'<div class="t chk">{escape(title)}</div>{detail_html}</div></div>')
 
 
+def line_id(*identity) -> str:
+    """An attention line's id (buttons, Fix it, Reviewed) from what it is about, never from its words: a loss by its
+    customer name or (customer, job) key, a held line by its report and row, a report-wide reason by its kind and
+    reason. Two lines that read alike never share one (the PR #154 review, blocker 2)."""
+    return ui.row_id(repr(identity))
+
+
 def attention_rows(figures: qf.Figures, questions: tuple = (),
                    lines: dict | None = None) -> list[tuple[ui.AttentionRow, qq.Question | None]]:
     """"What needs your attention": the confirmations (said once: a confirmation not given yet holds the figures, and
@@ -534,17 +560,26 @@ def attention_rows(figures: qf.Figures, questions: tuple = (),
     for line, done, kind in ((_coverage_line(figures), figures.coverage == qf.CONFIRMED, qf.COVERAGE_HOLD),
                              (_job_costs_line(figures), figures.job_costs == qf.JOB_COSTS_ON_JOBS, qf.JOB_COSTS_HOLD)):
         if done:
-            rows.append((ui.AttentionRow(ui.row_id(line), "ok", line), None))
+            rows.append((ui.AttentionRow(line_id("confirmed", kind), "ok", line), None))
         elif line not in texts and kind not in held_kinds:
-            rows.append((ui.AttentionRow(ui.row_id(line), "warn", line), None))
+            rows.append((ui.AttentionRow(line_id("not confirmed", kind), "warn", line), None))
     unit, groups, lost, _ = losing(figures)
     for k in sorted(lost, key=lambda k: groups[k]["profit_after_job_costs"].amount):
         title = f"{_name(k)} lost {money(-groups[k]['profit_after_job_costs'].amount)} after job costs"
-        rows.append((ui.AttentionRow(ui.row_id(title), "loss", title, f"Sales {money(groups[k]['sales'].amount)}, "
+        rows.append((ui.AttentionRow(line_id("loss", k), "loss", title, f"Sales {money(groups[k]['sales'].amount)}, "
                                      f"job costs {money(groups[k]['job_costs'].amount)}.", news=True), None))
     for text, holds in reasons:
         question = next((q for q in (question_for(h, questions, who, lines) for h in holds) if q is not None), None)
-        rows.append((ui.AttentionRow(ui.row_id(text), "warn", text), question))
+        first = holds[0] if holds else None
+        identity = (("held", first.report, first.row) if first is not None and first.row is not None
+                    else ("report", first.report if first is not None else "", first.kind if first is not None else "",
+                          text))
+        rows.append((ui.AttentionRow(line_id(*identity), "warn", text), question))
+    seen: dict[str, int] = {}
+    for row, _ in rows:  # one id per line, always: a repeat (never expected) gets its own
+        seen[row.id] = seen.get(row.id, 0) + 1
+        if seen[row.id] > 1:
+            row.id = line_id(row.id, seen[row.id])
     return rows
 
 
@@ -665,7 +700,7 @@ def _margin_tone(share: str, sales: qf.Figure, profit: qf.Figure, target: Decima
     """A margin's colour: none for "—"; red below the owner's desired profit margin (exact); otherwise the profit's
     own colour."""
     if share == "—":
-        return ""
+        return "none"  # no margin: never coloured (the PR #154 review, warning 5)
     return "neg" if ui.below_target(profit.amount, sales.amount, target) else tone(profit)
 
 

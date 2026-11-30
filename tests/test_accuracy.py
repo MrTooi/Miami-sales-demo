@@ -217,7 +217,7 @@ def screen_problems(html: str, want: shops.Answer, seed) -> list[str]:
         good = " pos" if expected.contribution > 0 else ""
         text = (f'<div>{shops.shown_money(expected.sales)}</div>'
                 f'<div class="lft{good}">{shops.shown_money(expected.contribution)}</div>'
-                f'<div class="mg{good if share is not None else ""}">{margin}</div>')
+                f'<div class="mg{good if share is not None else " none"}">{margin}</div>')
         if text not in block:
             found.append(f"seed {seed}: on screen, customer {name}: expected {text!r}")
         if ('<small class="chk">Needs a check</small>' in block) != (expected.status == "provisional"):

@@ -32,7 +32,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -586,7 +585,7 @@ with main:
         for note in report.notes:
             # The overhead note is already shown as the "after overhead" line; the rest stay visible here.
             if "overhead or fee line" not in note:
-                st.caption(ui.md_text(note))
+                st.caption(ui.md_safe(note))  # "$" escaped: a job number or two amounts never read as maths
         with st.expander("All the details: every job, customer and how the figures are worked out"):
             _details(report)
             said = [j for j in report.jobs if j.no_labor_by_owner]
@@ -594,7 +593,7 @@ with main:
                 st.markdown("**Your answers about labor**")
                 for job in said:
                     words, take_back = st.columns([4, 1], vertical_alignment="center")
-                    words.markdown(ui.md_text(f"{mi.job_name(job)}: {ui.owner_answer_note(job)}."))
+                    words.markdown(ui.md_safe(f"{mi.job_name(job)}: {ui.owner_answer_note(job)}."))
                     if take_back.button("Take back", key=f"nolabor-back-{files}-{job.job_id}"):
                         labor.pop(job.job_id, None)
                         st.rerun()
@@ -609,7 +608,7 @@ with main:
                               ).hexdigest()[:32]
 
 
-    MORE = ("more",)  # the "N more jobs need a check" line (or "1 more job needs a check"), open (never a job number: that's always a string)
+    MORE = ("more",)  # the "N more jobs need a check" line, open (never a job number: that is always a string)
 
 
     def labor_fixes(report: jp.ProfitReport, files: str, labor: dict, items: list) -> dict:
@@ -620,7 +619,9 @@ with main:
         line gets Fix it too, opening the same question for each of those jobs with "No labor recorded.", so every
         such job can be answered on the page."""
         opened = f"nolabor-open-{files}"
-        titles = {item.title for item in items}
+        # By what each line is about (its key: the job number), never by its words: two lines can read alike
+        # (the PR #154 review, blocker 2).
+        keys = {item.key for item in items}
 
         def ask(job, keep_open=None):
             choices = list(ui.NO_LABOR_CHOICES)
@@ -644,25 +645,21 @@ with main:
         for job in report.jobs:
             if jp.NO_LABOR not in job.reasons:
                 continue
-            own = [f"{mi.job_name(job)} needs a check"]
-            if job.contribution is not None and job.contribution < 0:
-                own.append(f"{mi.job_name(job)} may have lost {mi.money(-job.contribution)}")
-            own = [title for title in own if title in titles]
+            own = [key for key in (f"check:{job.job_id}", f"possible:{job.job_id}") if key in keys]
             if not own:
                 rest.append(job)
                 continue
             fix = (st.session_state.get(opened) == job.job_id, lambda job_id=job.job_id: toggle(job_id),
                    lambda job=job: ask(job))
-            for title in own:
-                fixes[title] = fix
-        more = next((title for title in titles if re.fullmatch(r"\d+ more (job needs|jobs need) a check", title)), None)
-        if rest and more:
+            for key in own:
+                fixes[key] = fix
+        if rest and "more-check" in keys:
             def ask_each():
                 for job in rest:
                     ui.section_note(f"{mi.job_name(job)}: {' '.join(job.reasons)}")
                     ask(job, keep_open=MORE)  # the others stay in view after each answer
 
-            fixes[more] = (st.session_state.get(opened) == MORE, lambda: toggle(MORE), ask_each)
+            fixes["more-check"] = (st.session_state.get(opened) == MORE, lambda: toggle(MORE), ask_each)
         return fixes
 
 

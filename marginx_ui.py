@@ -23,7 +23,7 @@ from typing import Callable
 import streamlit as st
 
 from job_profit import CATEGORIES, CATEGORY_LABELS, ZERO, ProfitReport
-from marginx_insights import Insight, Summary, _thin_biggest_customer, job_name, money, percent, pricing
+from marginx_insights import Insight, Summary, money, percent, pricing
 
 BRAND = "MargenX"  # the product name, in one place
 # Fits every kind of business MargenX is for: those that quote, do and bill work by the job.
@@ -69,6 +69,7 @@ h1,h2,h3,.mx-h{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif!impo
 .mx-item .t{font-weight:600;color:var(--mx-ink)}.mx-item .d{font-size:.88rem;color:var(--mx-muted);margin-top:2px}
 .mx-row{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--mx-line)}
 .mx-row>div:not(.n){text-align:right;font-variant-numeric:tabular-nums}.mx-row .lft{font-weight:700;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+.mx-row .mg.none{color:var(--mx-muted)!important}
 .mx-row.head{font-size:.8rem;color:var(--mx-muted);padding:2px 0 6px;border-top:0}.mx-row.loss .lft,.mx-row.loss .mg{color:var(--mx-red)}
 .mx-row .n small.chk{display:inline-block;margin-top:3px;font-size:.75rem;padding:1px 8px;border-radius:999px;background:var(--mx-amber-bg);color:var(--mx-amber)}
 .mx-row:first-of-type{border-top:0}
@@ -300,6 +301,12 @@ def md_text(value) -> str:
     anything. Ordinary text, such as file names and sentences, looks the same.
     """
     return _MD_LINK_CHARS.sub(r"\\\1", re.sub(r"\s+", " ", str(value)).strip())
+
+
+def md_safe(value) -> str:
+    """md_text, and every "$" escaped too: Streamlit reads the text between two "$" as maths, so a job number like
+    "J-$10$" or two amounts in one sentence would show garbled (as quickbooks_results._md does)."""
+    return md_text(value).replace("$", "\\$")
 
 
 def _html(markup: str) -> None:
@@ -557,24 +564,25 @@ def top_rows(rows: list[str], noun: str, top: int = TOP, see_all: bool = False) 
             f'<span class="less">Show fewer {escape(noun)}</span></summary>{"".join(rows[top:])}</details>')
 
 
-def news_titles(report: ProfitReport) -> set[str]:
-    """The attention lines that are business news, not missing information: a Complete job's loss, a Complete job
-    that kept only a small share, and the biggest customer keeping a small share. Worked out with
-    marginx_insights' own functions, so the words match exactly."""
-    news = {f"{job_name(j)} lost {money(-j.contribution)}" for j in report.jobs
-            if j.status == "complete" and j.contribution is not None and j.contribution < 0}
-    news |= {f"{job_name(j)} kept only {percent(j.contribution, j.sales)}%" for j in report.jobs
-             if j.status == "complete" and j.contribution is not None and j.sales > 0}
-    thin = _thin_biggest_customer(report)
-    if thin:
-        news.add(thin.title)
-    return news
+NEWS_KINDS = ("loss:", "thin-job:", "thin-customer:")  # business news, not missing information: Got it
+
+
+def is_news(item: Insight) -> bool:
+    """A Complete job's loss, a Complete job that kept only a small share, the biggest customer keeping a small share:
+    told by the line's key (what it is about), never by its words."""
+    return item.key.startswith(NEWS_KINDS)
+
+
+def item_id(item: Insight, index: int) -> str:
+    """The id of an attention line for its buttons and the Reviewed state: from its key (its kind and the job number
+    or customer it's about), so two lines that read alike never share one (the PR #154 review, blocker 2)."""
+    return row_id(item.key or f"line:{index}:{item.title}")
 
 
 @dataclass
 class ResultsActions:
     """What the app adds to the results (the static demo page has none): a key for this session's choices, tied to
-    the exact files, and the Fix it questions by attention line (title -> (open, toggle, render))."""
+    the exact files, and the Fix it questions by attention line (the line's key -> (open, toggle, render))."""
     key: str
     fixes: dict[str, tuple[bool, Callable[[], None], Callable[[], None]]]
 
@@ -632,9 +640,8 @@ def results(report: ProfitReport, summary: Summary, items: list[Insight], period
         foot = (f'<div class="mx-legend">Your usual margin ({percent(summary.usual_margin, 1)}%) is the share of sales '
                 "you kept across all your jobs with complete costs, added together.</div>")
     if actions is not None:
-        news = news_titles(report)
-        rows = [AttentionRow(row_id(i.title), i.level, i.title, i.detail, news=i.title in news,
-                             fix=actions.fixes.get(i.title)) for i in items]
+        rows = [AttentionRow(item_id(i, n), i.level, i.title, i.detail, news=is_news(i),
+                             fix=actions.fixes.get(i.key) if i.key else None) for n, i in enumerate(items)]
         if not rows:
             rows = [AttentionRow("nothing", "ok", "Nothing stands out",
                                  "No job lost money and every figure is complete.")]
@@ -821,7 +828,9 @@ def _customer_breakdown(report: ProfitReport, c) -> str:
     parts = []
     for j in counted:
         chip = "" if j.status == "complete" else f' <span class="mx-chip">{tag[j.status]}</span>'
-        parts.append(f'<div class="sub">{escape(j.description or "Job")} · {escape(j.job_id)}{chip}</div>'
+        # The owner's "no labor on this job" answer, beside the job here too (the PR #154 review, warning 4).
+        answer = f'<span class="mx-ans">{escape(owner_answer_note(j))}</span>' if j.no_labor_by_owner else ""
+        parts.append(f'<div class="sub">{escape(j.description or "Job")} · {escape(j.job_id)}{chip}{answer}</div>'
                      f'<table>{"".join(_job_lines(j))}</table>')
     for j in others:
         why = ("billed to more than one customer" if len(j.customers) > 1 else "no figure yet")
@@ -862,7 +871,9 @@ def _customers(report: ProfitReport, target: Decimal | None = None) -> None:
         # Green above $0 (the owner's choice, 2026-11-30); "Needs a check" stays beside an unfinished figure.
         good = " pos" if c.contribution > 0 else ""
         # Below the desired profit margin (exact), the margin is red; no margin ("—") is never coloured.
-        mg = "" if share is None else (" neg" if below_target(c.contribution, c.sales, target) else good)
+        # No margin ("—"): "none", which no colour rule touches, not even a losing row's red (PR #154 review,
+        # warning 5).
+        mg = " none" if share is None else (" neg" if below_target(c.contribution, c.sales, target) else good)
         rows.append(
             f'<details class="mx-d"><summary><div class="mx-row{" loss" if c.contribution < 0 else ""}">'
             f'<div class="n">{escape(c.customer)}<span class="mx-chev">›</span>{note}</div>'

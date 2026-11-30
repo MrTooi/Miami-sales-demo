@@ -8,6 +8,7 @@ explains it. These tests check where it goes and that nothing about access chang
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -104,8 +105,9 @@ class SecondTabScriptTests(unittest.TestCase):
         self.assertTrue(script.startswith("<script>") and script.endswith("</script>"))
         self.assertEqual(1, script.count("<script"))
         self.assertIn(ta.SECOND_TAB_MESSAGE, script)
-        self.assertEqual("MargenX is already open in another tab. Close this tab and use the other one, or press "
-                         "End session there to start fresh.", ta.SECOND_TAB_MESSAGE)
+        self.assertEqual("MargenX may already be open in another tab. If it is, close this tab and use the other "
+                         "one, or press End session there. If not, wait a moment or reload this page.",
+                         ta.SECOND_TAB_MESSAGE)
         self.assertFalse(set("'\"\\<>") & set(ta.SECOND_TAB_MESSAGE))  # safe inside the script's quotes
         self.assertNotIn("http", script)  # no outside address: it asks this copy's own health check only
         self.assertIn("fetch('/_stcore/health'", script)
@@ -131,6 +133,110 @@ class SecondTabScriptTests(unittest.TestCase):
         self.assertLess(script.index("if(restarting||was||"), script.index("show();"))
         # The flag is per tab and holds no data: a fixed key and a fixed value.
         self.assertEqual(2, script.count("'mx-tab-connected'"))
+
+
+# The script's behaviour, executed (the PR #154 review, warning 1): a small harness gives the script a fake page, a
+# fake WebSocket, a fake clock and a fake health check, plays each case, and reports whether the message showed. It
+# runs under Node.js where there is one (GitHub's Ubuntu runners have it); the test skips cleanly where there isn't.
+HARNESS = r"""
+async function play(code, c) {
+  let now = 0, tick = null, box = null;
+  const sockets = [];
+  const store = {};
+  const body = {appendChild(el) { box = el; el.remove = () => { box = null; }; }};
+  const document = {
+    body,
+    createElement() { return {style: {}, setAttribute() {}, textContent: ""}; },
+    querySelectorAll(sel) {
+      if (!c.content) return [];
+      return [{querySelector() { return null; }}];  // real app content, not the grey skeleton
+    },
+    querySelector() { return null; },
+  };
+  class FakeSocket {
+    constructor(u) { this.handlers = {}; sockets.push(this); }
+    addEventListener(kind, fn) { (this.handlers[kind] = this.handlers[kind] || []).push(fn); }
+    fire(kind) { (this.handlers[kind] || []).forEach(fn => fn()); }
+  }
+  const window = {
+    WebSocket: FakeSocket,
+    location: {search: c.search || ""},
+    sessionStorage: {getItem(k) { return k in store ? store[k] : null; }, setItem(k, v) { store[k] = String(v); }},
+  };
+  if (c.flag) store["mx-tab-connected"] = "1";
+  const fetch = () => c.offline ? Promise.reject(new Error("offline")) : Promise.resolve({ok: true});
+  const setInterval = (fn) => { tick = fn; return 1; };
+  const DateStub = {now: () => now};
+  const run = new Function("window", "document", "fetch", "setInterval", "Date", code);
+  run(window, document, fetch, setInterval, DateStub);
+  const seen = [];
+  for (let second = 1; second <= c.seconds; second++) {
+    now = second * 1000;
+    for (const [at, what] of c.events) {
+      if (at === second) {
+        if (what === "new") new window.WebSocket("ws://x/_stcore/stream");
+        else sockets[sockets.length - 1].fire(what);
+      }
+    }
+    tick();
+    for (let i = 0; i < 5; i++) await Promise.resolve();  // the health check's answer
+    seen.push(box ? (box.textContent || "") : "");
+  }
+  return seen;
+}
+async function main(code) {
+  const refused = [[1, "new"], [1, "close"], [3, "new"], [3, "close"]];
+  const cases = {
+    slow: {seconds: 15, events: [[1, "new"]]},
+    refused: {seconds: 14, events: [...refused, [12, "new"], [12, "open"]]},
+    slowAfterTwoFailures: {seconds: 10, events: [...refused, [5, "new"]]},
+    offline: {seconds: 12, events: refused, offline: true},
+    ended: {seconds: 12, events: refused, search: "?ended=1"},
+    flag: {seconds: 12, events: refused, flag: true},
+    content: {seconds: 12, events: refused, content: true},
+    oneFailure: {seconds: 12, events: [[1, "new"], [1, "close"], [3, "new"]]},
+  };
+  const out = {};
+  for (const name in cases) out[name] = await play(code, cases[name]);
+  return out;
+}
+"""
+
+
+class ScriptBehaviourTests(unittest.TestCase):
+    """The script itself, executed with Node.js (skipped where Node.js isn't installed)."""
+
+    @classmethod
+    def setUpClass(cls):
+        node = shutil.which("node")
+        if node is None:
+            raise unittest.SkipTest("Node.js isn't installed here; this runs where it is (GitHub's Ubuntu runners)")
+        code = ta.SECOND_TAB_SCRIPT[len("<script>"):-len("</script>")]
+        program = HARNESS + "\nmain(" + json.dumps(code) + ").then(r => console.log(JSON.stringify(r)));\n"
+        done = subprocess.run([node, "-"], input=program, capture_output=True, text=True, timeout=60)
+        if done.returncode != 0:
+            raise AssertionError(done.stderr)
+        cls.seen = json.loads(done.stdout)
+
+    def shown_at(self, case):
+        return [second + 1 for second, text in enumerate(self.seen[case]) if text]
+
+    def test_a_refused_tab_shows_the_qualified_message_and_hides_it_once_connected(self):
+        self.assertEqual(list(range(8, 12)), self.shown_at("refused"))  # from 8 s, until a connection opens at 12 s
+        self.assertEqual(ta.SECOND_TAB_MESSAGE, next(t for t in self.seen["refused"] if t))
+
+    def test_a_slow_load_whose_connection_is_still_pending_never_shows_it(self):
+        self.assertEqual([], self.shown_at("slow"))
+        self.assertEqual([], self.shown_at("oneFailure"))
+
+    def test_a_slow_load_after_two_failures_gets_words_that_are_honest_for_it(self):
+        # It can't be told apart from a refused tab, so the words say what to do in both cases.
+        self.assertEqual(list(range(8, 11)), self.shown_at("slowAfterTwoFailures"))
+        self.assertIn("If not, wait a moment or reload this page.", self.seen["slowAfterTwoFailures"][-1])
+
+    def test_offline_restarting_or_connected_tabs_never_show_it(self):
+        for case in ("offline", "ended", "flag", "content"):
+            self.assertEqual([], self.shown_at(case), case)
 
 
 DRIVER = textwrap.dedent(r'''
