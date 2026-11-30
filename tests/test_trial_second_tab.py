@@ -1,0 +1,189 @@
+"""The second-tab message (trial_access.SECOND_TAB_SCRIPT): a fixed script added to the HTML of "/" only.
+
+A second tab's live connection is refused by the gate while another tab holds the consent (unchanged); the page
+used to sit on Streamlit's grey loading screen forever. The gate now adds a fixed script to the page's HTML that
+explains it. These tests check where it goes and that nothing about access changes; the gate's own tests
+(test_trial_access, test_trial_uploads, test_trial_review_*) still check every refusal.
+"""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+import trial_access as ta
+import tests.test_trial_access as t
+
+ROOT = Path(__file__).resolve().parents[1]
+
+PAGE_HTML = (b"<!doctype html><html><head><meta charset=\"utf-8\"><script>window.x=1</script></head>"
+             b"<body><div id=\"root\"></div></body></html>")
+
+
+class HtmlApp:
+    """Stands in for Streamlit: answers with the given body and headers, and records the request it got."""
+
+    def __init__(self, body=PAGE_HTML, headers=((b"content-type", b"text/html; charset=utf-8"),), chunks=1):
+        self.body, self.headers, self.chunks = body, list(headers), chunks
+        self.scopes = []
+
+    async def __call__(self, scope, receive, send):
+        self.scopes.append(scope)
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [*self.headers, (b"content-length", str(len(self.body)).encode())]})
+        size = max(1, len(self.body) // self.chunks)
+        parts = [self.body[i:i + size] for i in range(0, len(self.body), size)] or [b""]
+        for n, part in enumerate(parts):
+            await send({"type": "http.response.body", "body": part, "more_body": n < len(parts) - 1})
+
+
+def serve(app, scope):
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    gate = ta.TrialGate(app, config=t.CONFIG, checker=t.checker(), register=ta.SessionRegister())
+    asyncio.run(gate(scope, receive, send))
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return start, body
+
+
+class SecondTabScriptTests(unittest.TestCase):
+    def test_the_page_carries_exactly_the_fixed_script(self):
+        for chunks in (1, 3):  # one piece or several: the same result
+            app = HtmlApp(chunks=chunks)
+            start, body = serve(app, t.http_scope("/", tok=t.token(),
+                                                  extra=[(b"accept-encoding", b"gzip, deflate, br")]))
+            self.assertEqual(200, start["status"])
+            self.assertEqual(1, body.count(ta.SECOND_TAB_SCRIPT.encode()))
+            self.assertEqual(PAGE_HTML.replace(b"</head>", ta.SECOND_TAB_SCRIPT.encode() + b"</head>"), body)
+            headers = dict(start["headers"])
+            self.assertEqual(str(len(body)).encode(), headers[b"content-length"])
+            self.assertEqual(1, [k for k, _ in start["headers"]].count(b"content-length"))
+            self.assertEqual(b"no-store", headers[b"cache-control"])  # the security headers are still there
+            # The page is asked for uncompressed, so the script can be added.
+            self.assertNotIn(b"accept-encoding", [k for k, _ in app.scopes[0]["headers"]])
+
+    def test_no_other_path_gets_it(self):
+        for path in ("/_stcore/health", "/static/js/index.js", "/media/abc.png", "/other", "/index.html"):
+            app = HtmlApp()
+            start, body = serve(app, t.http_scope(path, tok=t.token(), extra=[(b"accept-encoding", b"gzip")]))
+            self.assertEqual(PAGE_HTML, body, path)
+            self.assertIn(b"accept-encoding", [k for k, _ in app.scopes[0]["headers"]], path)
+
+    def test_only_an_uncompressed_html_page_is_changed(self):
+        for headers in (((b"content-type", b"application/json"),),
+                        ((b"content-type", b"text/html"), (b"content-encoding", b"gzip"))):
+            start, body = serve(HtmlApp(headers=headers), t.http_scope("/", tok=t.token()))
+            self.assertEqual(PAGE_HTML, body)
+        start, body = serve(HtmlApp(body=b"<html>no head</html>"), t.http_scope("/", tok=t.token()))
+        self.assertEqual(b"<html>no head</html>", body)
+        start, body = serve(HtmlApp(), t.http_scope("/", method="HEAD", tok=t.token()))
+        self.assertNotIn(ta.SECOND_TAB_SCRIPT.encode(), body)
+
+    def test_refusals_are_unchanged_and_carry_no_script(self):
+        for scope in (t.http_scope("/"), t.http_scope("/", tok=t.token(email="someone@example.com")),
+                      t.http_scope("/", tok=t.token(), host="other.example.com")):
+            app = HtmlApp()
+            start, body = serve(app, scope)
+            self.assertEqual(403, start["status"])
+            self.assertEqual([], app.scopes)  # never reached the app
+            self.assertNotIn(b"<script", body)
+
+    def test_the_script_is_fixed_and_carries_no_data(self):
+        script = ta.SECOND_TAB_SCRIPT
+        self.assertTrue(script.startswith("<script>") and script.endswith("</script>"))
+        self.assertEqual(1, script.count("<script"))
+        self.assertIn(ta.SECOND_TAB_MESSAGE, script)
+        self.assertEqual("MargenX is already open in another tab. Close this tab and use the other one, or press "
+                         "End session there to start fresh.", ta.SECOND_TAB_MESSAGE)
+        self.assertFalse(set("'\"\\<>") & set(ta.SECOND_TAB_MESSAGE))  # safe inside the script's quotes
+        self.assertNotIn("http", script)  # no outside address: it asks this copy's own health check only
+        self.assertIn("fetch('/_stcore/health'", script)
+        # The conditions: never before 8 seconds, never before two connections closed without opening, never
+        # once one opened or the app's content is there, and gone again as soon as either happens.
+        for part in ("Date.now()-start<8000", "failed<2", "if(opened||content()){hide();return;}",
+                     "addEventListener('open',function(){ok=true;opened=true;hide();})",
+                     "addEventListener('close',function(){if(!ok){failed++;}})"):
+            self.assertIn(part, script)
+
+
+DRIVER = textwrap.dedent(r'''
+    import asyncio, gzip, json, os, socket, sys
+    sys.path.insert(0, os.getcwd())
+    read_fd, write_fd = os.pipe()
+    os.environ["MARGINX_SUPERVISOR_FD"] = str(write_fd)  # a copy that takes uploads, as on the website
+    import tests.test_trial_access as t
+    os.environ.update(t.SETTINGS)
+    import trial_access as ta
+    ta._CHECKERS[ta.TrialConfig.from_environ(os.environ)] = t.checker()  # the made-up login's key
+    import trial_app
+    import uvicorn
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    token = t.token()
+
+    async def get(path, encoding="gzip, deflate, br"):
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write((f"GET {path} HTTP/1.1\r\nHost: {t.HOST}\r\ncf-access-jwt-assertion: {token}\r\n"
+                      f"Accept-Encoding: {encoding}\r\nConnection: close\r\n\r\n").encode())
+        data = await asyncio.wait_for(reader.read(), 30)
+        writer.close()
+        head, _, body = data.partition(b"\r\n\r\n")
+        if b"content-encoding: gzip" in head.lower():
+            body = gzip.decompress(body)
+        return int(head.split()[1]), body.decode("utf-8", "replace")
+
+    async def main():
+        server = uvicorn.Server(uvicorn.Config(trial_app.app, host="127.0.0.1", port=port, log_level="warning",
+                                               lifespan="on"))
+        serving = asyncio.ensure_future(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.05)
+        out = {}
+        for path in ("/", "/_stcore/health", "/?ended=1"):
+            status, body = await get(path)
+            out[path] = [status, body.count(ta.SECOND_TAB_SCRIPT), "<div id=\"root\">" in body]
+        server.should_exit = True
+        await serving
+        print("RESULT " + json.dumps(out))
+
+    asyncio.run(main())
+''')
+
+
+class RealServerTests(unittest.TestCase):
+    """The real stack (uvicorn, Streamlit's real page and its compression, the real gate), in its own process, with
+    a made-up login: the page carries the script exactly once, whatever compression the browser asks for."""
+
+    def test_the_real_page_carries_the_script_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = Path(folder) / "driver.py"
+            driver.write_text(DRIVER)
+            nowhere = "http://127.0.0.1:9"
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""),
+                   "HTTPS_PROXY": nowhere, "https_proxy": nowhere}
+            done = subprocess.run([sys.executable, str(driver)], cwd=str(ROOT), env=env, capture_output=True,
+                                  text=True, timeout=240)
+        lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+        self.assertTrue(lines, done.stderr[-3000:])
+        result = json.loads(lines[-1][len("RESULT "):])
+        self.assertEqual([200, 1, True], result["/"])
+        self.assertEqual([200, 1, True], result["/?ended=1"])  # the page after End session reloads: the same page
+        self.assertEqual(200, result["/_stcore/health"][0])
+        self.assertEqual(0, result["/_stcore/health"][1])
+
+
+if __name__ == "__main__":
+    unittest.main()
