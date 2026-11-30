@@ -74,12 +74,13 @@ So that anyone, Claude included, can find a shop's copy from just the shop's nam
 
 ## Asking Claude to check or stop a copy
 Claude isn't always on, and it only knows what's written down or what it can see. In a Claude Code session, Alex can ask:
-- **"List every running trial copy."** Claude lists **every** Render service named `margenx-trial-…`, Suspended ones included, because "Suspended" in Render isn't the same as stopped: a copy keeps running for about 2 minutes after Suspend (`docs/TRIAL_DEPLOYMENT.md`, section 5). For each one, it gives Render's displayed status, and then whether a stop is **verified**:
-  - the copy's log shows `stopping: asked to stop by the host` or `stopped now`, after the Suspend;
-  - its Cloudflare tunnel shows **Down**, with 0 connections;
-  - the tunnel has no public hostname (the routes are empty).
+- **"List every running trial copy."** Claude lists **every** Render service named `margenx-trial-…`, Suspended ones included, because "Suspended" in Render isn't the same as stopped: a copy keeps running for about 2 minutes after Suspend (`docs/TRIAL_DEPLOYMENT.md`, section 5). For each one, it gives Render's displayed status, and then whether a stop is **verified**. That needs all four, seen now:
+  - Render shows the service **Suspended** right now;
+  - the copy's log shows `stopping: asked to stop by the host` or `stopped now` **from its latest start**: the line comes after the most recent Suspend, and after the most recent Resume, deploy or restart in Render's events. A stop line from an earlier start proves nothing;
+  - its Cloudflare tunnel shows **Down**, with 0 connections, right now;
+  - the tunnel has no public hostname (the routes are empty), right now.
 
-  A copy without all three is reported as **possibly still running**. Claude reports in the chat only, never on GitHub.
+  A copy without all four is reported as **possibly still running**. That includes a copy in the middle of section 7's restart check, which is running on purpose. Claude reports in the chat only, never on GitHub.
 - **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: Suspend first, the stop-now (see "Unresolved: the stop-now after Suspend" in step 8), delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
 
 **What Claude needs from Alex:** to be **signed in to Render and Cloudflare** in the browser Claude uses (the browser pane in the Claude app, or Chrome with the Claude extension). Alex signs in personally, including the two-step code. Claude never types a password or a code, and never asks for an API key or token.
@@ -163,8 +164,10 @@ During the trial, nothing changes on the copy. If something must change, stop it
 **Alex owns this** (Abrey: tell Alex, and do the same steps in your own inbox if it reached you).
 1. **Don't open it, download it or forward it.** Not even to check what it is.
 2. **Delete the message from the inbox, then delete that same message from Trash** so it's gone from the mailbox, not just moved.
-3. **If it was already forwarded** to anyone (Abrey, another address), ask them to do steps 1 and 2 and tell you when it's done. You can only take their word for it.
-4. **Reply to the shop** without the file: "We received a file by email. We did not open it, and we have deleted it from our mailbox. Please don't send files by email; tell us what you need and we'll help without it." Then help them.
+3. **If it was already forwarded** to anyone (Abrey, another address):
+   - **our own copy first:** forwarding keeps a copy, with the attachment, in **our Sent mail**. Delete that forwarded message from Sent, then from Trash. Do the same for any other copy you know of in our mailbox (a reply that kept the attachment, or a draft);
+   - **their copy:** ask each person it went to to do steps 1 and 2 and tell you when it's done. You can only take their word for it.
+4. **Only when every copy you know of in our mailbox is gone** (inbox, Sent and Trash), reply to the shop without the file: "We received a file by email. We did not open it, and we have deleted it from our mailbox. Please don't send files by email; tell us what you need and we'll help without it." Then help them.
 5. **Record privately** the date and that it was deleted, with no file name and nothing from it. Nothing goes on GitHub.
 
 **Don't promise more than you can check.** You can say it's deleted from **our** mailbox. You can't check, so don't promise, anything about copies elsewhere: the shop's own sent mail, the email provider's own backups, or Formspree. (The trial form takes no files, but anything typed into it stays in Formspree's records.)
@@ -252,6 +255,6 @@ Send it only after step 5, items 1 to 4: the allow rule is in, the website's Log
 3. **What the one-day promise means.** This checklist promises a **reply** within one working day, not approval, because approval needs the meeting, the signed terms and every item in "What has to be true first".
 4. **One shop at a time, three in a row.** That's D-009. It means a waiting list, and one Log in address. Allowing overlapping trials, or more than three, would be a new decision, and would need a separate address and copy for each shop running at the same time.
 5. **The fit-check meeting: in person only, or a video screen-share too?** D-008 says Alex checks the export "on their screen" at a meeting. A video call adds another service that may record the screen. Template 1 says "at your shop" until Alex decides.
-6. **A financial file emailed to us anyway.** Alex owns it. The handling is in step 6 ("If a shop emails us a financial file"): don't open or forward it, delete it from the inbox and then from Trash, ask anyone it was forwarded to to do the same, reply without the file, and record it privately. It promises nothing about copies we can't check (the sender's side, the email provider's backups, Formspree). Confirm this before the first invite.
+6. **A financial file emailed to us anyway.** Alex owns it. The handling is in step 6 ("If a shop emails us a financial file"): don't open or forward it, delete it from the inbox and then from Trash, delete any forwarded copy from our Sent mail and Trash, ask anyone it was forwarded to to do the same, reply without the file, and record it privately. It promises nothing about copies we can't check (the sender's side, the email provider's backups, Formspree). Confirm this before the first invite.
 7. **The naming rule's one exception.** Alex asked for the Render service, tunnel, Access application, policy and hostname all to follow `margenx-trial-<shop-slug>`. This checklist names the service, the tunnel and the policy that way, but keeps **one Access application and one address (`app.margenx.org`) for every shop**. A new application per shop would change a tested setting, and a per-shop address would be public and would break the single Log in button. Confirm, or ask for a different rule.
 8. **The website login page** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). Approve the wording, the on/off switch, and Abrey switching it at the start and end of each trial. Also decide whether the website's Privacy Policy needs a line about the app's emailed-code login before the first invite (`docs/TRIAL_DEPLOYMENT.md`, section 10).
