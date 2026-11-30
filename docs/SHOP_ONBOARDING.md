@@ -52,10 +52,38 @@ What this means:
 - **Other shops wait.** With one trial at a time, each about 2 weeks plus setup, other shops go on a waiting list. After three trials in a row, a fourth needs a new decision (D-009, item 2).
 - **If overlapping trials are ever allowed** (a new decision), each shop running at the same time needs its own address under margenx.org, its own Render service, tunnel and Access application, and its own settings. The address should never contain the shop's name, because addresses are public. The website's single Log in button would then not work for everyone, and the invite email's link would become the way in.
 
+## Names: one pattern per shop
+So that anyone, Claude included, can find a shop's copy from just the shop's name or email, every piece of that shop's copy is named the same way: **`margenx-trial-<shop-slug>`**.
+
+**The shop slug:** the business name in lowercase, with spaces turned into hyphens, only letters, numbers and hyphens, and no "LLC" or "Inc". For example, a made-up "Example Print Co." becomes `example-print-co`. If two shops would get the same slug, add `-2`. The slug `operator` is taken: the operator-only test copy uses `margenx-trial-operator`.
+
+| Piece | Where | Name |
+|---|---|---|
+| The Render service | Render | `margenx-trial-<shop-slug>` |
+| The tunnel | Cloudflare → Networks → Tunnels | `margenx-trial-<shop-slug>` |
+| The allow rule (policy) | Cloudflare → Zero Trust → Access → the app's policies | `margenx-trial-<shop-slug>`, holding **only that shop person's exact email** |
+| The Access application | Cloudflare → Zero Trust → Access → Applications | **Not per shop.** It stays the one application for `app.margenx.org` that the release run tested (its AUD tag is one of the copy's settings, `MARGINX_TRIAL_AUDIENCE`, and a new one would differ from the tested baseline) |
+| The address (hostname) | the tunnel's public hostname | **Not per shop.** Always `app.margenx.org` (see "One address, one shop at a time"). An address is public, so anyone can look it up, and it must never show which shops are trying MargenX |
+
+**Finding a copy:**
+- **From the shop's name:** work out the slug, then look for `margenx-trial-<shop-slug>` in Render and in Cloudflare's tunnels.
+- **From the email:** in Cloudflare, the policy that holds that email has the shop's slug in its name. In Render, the copy's `MARGINX_TRIAL_INVITED_EMAIL` setting holds it too.
+
+**The slug is private.** It appears only inside Render and Cloudflare (Alex's own accounts) and in Alex and Abrey's own notes. It never appears on GitHub, where the shop is "shop A".
+
+## Asking Claude to check or stop a copy
+Claude isn't always on, and it only knows what's written down or what it can see. In a Claude Code session, Alex can ask:
+- **"List every running trial copy."** Claude looks in Render for services named `margenx-trial-…` that aren't Suspended, and in Cloudflare for tunnels named `margenx-trial-…`, whether each is Healthy or Down, and whether it still has a public hostname. It reports in the chat only, never on GitHub.
+- **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: Suspend first, the stop-now, delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
+
+**What Claude needs from Alex:** to be **signed in to Render and Cloudflare** in the browser Claude uses (the browser pane in the Claude app, or Chrome with the Claude extension). Alex signs in personally, including the two-step code. Claude never types a password or a code, and never asks for an API key or token.
+
+**What Claude never does,** even if asked: add an email to an Access rule, press Resume, Restart or Deploy on an ended copy (except Resume inside section 7's own check), or write a shop's name or email on GitHub.
+
 ## Who does what
 - **Alex** approves, invites and ends every trial, and sends every email to the shop. D-009, item 6, allows "invitations by anyone but Alex" only with a new decision.
 - **Abrey** switches the Log in button on the website on and off when Alex asks (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`), is the backup for the stop (using the stop card), and may forward trial requests to Alex. Abrey never adds anyone to the Access rule and never presses Resume, Restart or Deploy.
-- **Private records** stay off GitHub, because the repository is public: the shop's name, the person's name and email, phone numbers, dates and times, and fit-check results. On GitHub, the shop is only "shop A", "shop B".
+- **Private records** stay off GitHub, because the repository is public: the shop's name and slug, the person's name and email, phone numbers, dates and times, and fit-check results. On GitHub, the shop is only "shop A", "shop B".
 
 ---
 
@@ -82,31 +110,36 @@ This can happen before everything else is ready. It decides whether MargenX can 
 2. [ ] The shop's named person has accepted the terms.
 3. [ ] **Alex's yes for this shop**, recorded on #131 as "shop A" (no name).
 4. [ ] Agree the trial dates with the shop: the start day, and the end date and time in Miami time (14 days, as in the terms, section 1).
+5. [ ] **Today, set two reminders in your own calendar.** **A trial never ends by itself.** Nothing switches a copy off on its end date (D-009 rules out an automatic deadline), and Claude isn't always on, so it can't watch the date for you.
+   - **Reminder 1, two days before the end:** "Send the reminder email to [shop]" (step 7, template 3).
+   - **Reminder 2, on the last day, at the end time:** "Turn off [shop]'s copy" (step 8, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7). It takes about 10 minutes to stop the copy, and about 20 more for the check that proves it's off (the release run sheet allows about 30 minutes for each full stop). Nothing the shop uploaded is kept: MargenX reads files in memory only and clears them when a session ends or the copy stops, as the trial terms say. That promise is shown true by the release run and the providers' written answers, which come before any trial.
+   - Give Abrey the end time too, as the backup.
+6. [ ] Choose the shop's short name for its copy (see "Names: one pattern per shop").
 
 ## Step 4. Set up that shop's copy, with the shop still blocked
 The shop can't get in during this step. The invite comes last (D-009, item 2).
 1. [ ] **The address is free.** The previous trial's copy (or the operator-only test copy) is suspended, and its tunnel has no public hostname (`docs/TRIAL_DEPLOYMENT.md`, section 7, step 1.iv).
 2. [ ] **Start it: `docs/TRIAL_OPERATOR_CHECKLIST.md`, section B, items 1 and 2.** Behind them:
    - the settings: `docs/TRIAL_DEPLOYMENT.md`, section 2, with `MARGINX_TRIAL_INVITED_EMAIL` set to the shop person's exact email and `MARGINX_TRIAL_HOST` set to `app.margenx.org`;
-   - a new tunnel for this copy, with the one public hostname `app.margenx.org` and Protect with Access: section 4.5;
+   - a new tunnel for this copy, **named `margenx-trial-<shop-slug>`**, with the one public hostname `app.margenx.org` and Protect with Access: section 4.5;
    - the Access application **with no allow rule yet**: section 4.3;
-   - the Render service, built from the approved commit, in the order given: section 5, items 1 to 5 (**not item 6 yet**).
+   - the Render service, **named `margenx-trial-<shop-slug>`**, built from the approved commit, in the order given: section 5, items 1 to 5 (**not item 6 yet**).
 3. [ ] **Verify it while the shop is still blocked**: `docs/TRIAL_OPERATOR_CHECKLIST.md`, section B, items 3 to 5 (the same build and settings as the release run, the self-check, an uninvited email gets no code, the stop works, and it comes back blocked after a restart).
 
 ## Step 5. Open the trial and send the invite
 In this order:
 1. [ ] **Record privately:** the end date and time (Miami), that Alex is responsible, that Abrey is the backup, the approved commit (`docs/TRIAL_OPERATOR_CHECKLIST.md`, item 6).
-2. [ ] **Add the single allow rule** with the shop person's exact email: `docs/TRIAL_DEPLOYMENT.md`, section 4.3 ("When added") and section 5, item 6. Never "Everyone", never "Bypass".
+2. [ ] **Add the single allow rule (policy)**, **named `margenx-trial-<shop-slug>`**, with the shop person's exact email and nothing else: `docs/TRIAL_DEPLOYMENT.md`, section 4.3 ("When added") and section 5, item 6. Never "Everyone", never "Bypass".
 3. [ ] **Ask Abrey to switch the website's Log in button on** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). The button is only a link. It lets nobody in: Cloudflare Access and the one invited email do that.
 4. [ ] **Send the invite** (template 2), with the one-page guide (`docs/TRIAL_SHOP_GUIDE.md`, its blanks filled in) attached.
-5. [ ] Put two reminders in your own calendar: the reminder email (2 days before the end) and the end itself. Give Abrey the end time too.
+5. [ ] Check that both calendar reminders from step 3 are set, with the right dates.
 
 ## Step 6. First-login help
 Most first logins go: click Log in, type the email, get a code from Cloudflare, type the code, and MargenX opens. When a shop says it didn't work:
 
 | What they say | What to do |
 |---|---|
-| "The code never came." | Ask them to check spam, and to check they typed **exactly** the email you invited. Cloudflare sends no code at all to any other address, and it doesn't say why. Then ask them to wait a minute and try again. If it still fails, check the Access rule holds that exact email (Cloudflare → Zero Trust → Access → Applications → the app → its rule). Never add a second email. |
+| "The code never came." | Ask them to check spam, and to check they typed **exactly** the email you invited. Cloudflare sends no code at all to any other address, and it doesn't say why. Then ask them to wait a minute and try again. If it still fails, check the Access rule holds that exact email (Cloudflare → Zero Trust → Access → Applications → the app → the policy `margenx-trial-<shop-slug>`). Never add a second email. |
 | "It says Log in again." | Normal right after a logout or a restart. Ask them to wait half a minute and press it again (`docs/TRIAL_SHOP_GUIDE.md`, section 5). |
 | "It says Not allowed." after pressing Log out | Ask them to press Log out again. If it keeps happening, ask them to close the browser, and check Render's log. |
 | "The page can't be reached" or "a Cloudflare error page". | The copy may have stopped. Look at Render's log. If it says `stopped: ... waiting for the host's stop`, the copy is down and won't come back by itself: follow `docs/TRIAL_OPERATOR_CHECKLIST.md`, section D (treat it as an early end, then tell the shop). |
@@ -133,6 +166,15 @@ The trial is free, so there's nothing to cancel and nothing to charge. Ending me
 5. [ ] **Nothing brings it back.** Never press Resume, Restart or Deploy on an ended trial's copy, except for the restart check (`docs/TRIAL_DEPLOYMENT.md`, section 8).
 6. [ ] Record privately what was done and when. On #131, write only "shop A's trial ended", with no name or figures.
 7. [ ] **The next shop** starts again at step 3, and only now: trials never overlap.
+
+---
+
+## Optional: a blank shop tracker
+Alex and Abrey keep track of shops themselves. If a table helps, copy this one somewhere **private** (not this repository, which is public) and fill it in there. **Never fill it in here.** If a Claude session needs the facts, paste the row it needs into the chat.
+
+| Shop name | Contact (name, email) | Requested | Approved | Copy name / address | Trial ends (Miami) | Reminders set (yes/no) | Status (requested / approved / live / ended) | Ended on |
+|---|---|---|---|---|---|---|---|---|
+| | | | | `margenx-trial-…` / `app.margenx.org` | | | | |
 
 ---
 
@@ -225,4 +267,5 @@ Template 1 is an extra, for step 1. Templates 2, 3 and 4 are the invite, the rem
 3. **One shop at a time, three in a row.** That's D-009. It means a waiting list, and one Log in address. Allowing overlapping trials, or more than three, would be a new decision, and would need a separate address and copy for each shop running at the same time.
 4. **The fit-check meeting: in person only, or a video screen-share too?** D-008 says Alex checks the export "on their screen" at a meeting. A video call adds another service that may record the screen. Template 1 says "at your shop" until Alex decides.
 5. **A financial file emailed to us anyway.** It needs a rule: who deletes it, from where (inbox and trash), and how that is recorded. This checklist only says not to open or forward it.
-6. **The website login page** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). Approve the wording, the on/off switch, and Abrey switching it at the start and end of each trial. Also decide whether the website's Privacy Policy needs a line about the app's emailed-code login before the first invite (`docs/TRIAL_DEPLOYMENT.md`, section 10).
+6. **The naming rule's one exception.** Alex asked for the Render service, tunnel, Access application, policy and hostname all to follow `margenx-trial-<shop-slug>`. This checklist names the service, the tunnel and the policy that way, but keeps **one Access application and one address (`app.margenx.org`) for every shop**. A new application per shop would change a tested setting, and a per-shop address would be public and would break the single Log in button. Confirm, or ask for a different rule.
+7. **The website login page** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). Approve the wording, the on/off switch, and Abrey switching it at the start and end of each trial. Also decide whether the website's Privacy Policy needs a line about the app's emailed-code login before the first invite (`docs/TRIAL_DEPLOYMENT.md`, section 10).
