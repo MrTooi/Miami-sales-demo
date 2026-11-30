@@ -4,14 +4,16 @@
 
 **Today, no shop can start a trial.** Steps 1 and 2 below (reply, meeting) can happen now. Steps 3 to 8 wait until **every** item in "What has to be true first" is true.
 
+**Merge order: this checklist (PR #153) merges after PR #147 and PR #152.** It points to four docs that exist only on those branches, and to the revised stop order on PR #152. Until then, read every linked doc on **PR #152's branch** (`margenx/trial-uploads`, checked at `b785b65`). That branch includes all of PR #147, and it has the stop order Alex approved on 2026-11-30. PR #147's own branch and `main` still show the old order (Suspend first).
+
 The detailed steps already exist, so this checklist points to them instead of copying them:
-- `docs/TRIAL_DEPLOYMENT.md`: how a copy is built, started and stopped (sections 2, 4, 5, 7 and 8). It is on `main`. The newer version on the PR #147 and PR #152 branches adds the stop-now (section 7, step 1.ii), with the same section numbers.
+- `docs/TRIAL_DEPLOYMENT.md`: how a copy is built, started and stopped (sections 2, 4, 5, 7 and 8). **Use PR #152's version:** its section 7 has the revised stop order. The older copy on `main` has the same section numbers, but the old order.
 - `docs/TRIAL_OPERATOR_CHECKLIST.md`: Alex's one-shop checklist (sections A to E) and Abrey's stop card.
 - `docs/TRIAL_SHOP_GUIDE.md`: the one-page guide the shop gets.
 - `docs/TRIAL_TERMS_DRAFT.md`: the trial terms the shop accepts.
 - `docs/TRIAL_RELEASE_CHECKS.md`: the release checks.
 
-**The last four are drafts on the PR #147 and PR #152 branches. They are not on `main` yet.** Until they are merged, read them on those branches.
+**The last four exist only on the PR #147 and PR #152 branches, not on `main` yet.** Read them on PR #152's branch, as above.
 
 ---
 
@@ -20,7 +22,7 @@ Alex's rule (2026-11-30): **the shop shouldn't get many emails.** The way in is 
 
 1. On margenx.org they click **Request a free trial** and fill in the short form.
 2. Alex gets in touch (a call, or the optional first reply) to set up a short meeting. At the meeting they run one QuickBooks report on their own computer while Alex watches (the fit check). If it fits, they get the trial terms to read and accept.
-3. When their copy is ready, they get **one short approval note**: "You're approved. Click Log in on margenx.org and use this email; you'll get a one-time code." It also gives the trial's end date and attaches the one-page guide.
+3. When their copy is ready, they get **one short approval note**: "You're approved. Click Log in on margenx.org and use this email; you'll get a one-time code." It also gives the trial's dates (from today until the end date) and attaches the one-page guide.
 4. **The main way in, every time:** margenx.org → **Log in** → **Log in to MargenX** (this opens app.margenx.org). When Cloudflare asks, they type their email, and Cloudflare emails them a one-time code to type in. Then they're in their own copy of MargenX. If they logged in recently on that browser, Cloudflare may let them straight in without asking (it remembers a login for a while). There's no password and nothing to remember.
 5. At the end date, or sooner if they ask, their copy is turned off. It's free, so there's nothing to cancel. **No reminder or "trial ended" email is sent:** the approval note already gave the end date.
 
@@ -28,7 +30,7 @@ Alex's rule (2026-11-30): **the shop shouldn't get many emails.** The way in is 
 
 ## What has to be true first (none of these is true today, 2026-11-30)
 A shop is invited only when **all** of these are true. Until then, every reply and every page says so, and nothing suggests a trial can start sooner.
-- **The release run has passed in full** on PR #152's exact head (`docs/TRIAL_RELEASE_CHECKS.md`), uploads included. Tonight's run on `693778e` has passed setup and check 1 only.
+- **The release run has passed in full** (`docs/TRIAL_RELEASE_CHECKS.md`), uploads included, on the image commit Alex approved for it (`693778e`). Later docs-only commits, like `b785b65`, don't change the image. As of 2026-11-30 it has passed setup and check 1 only. **Check 5 still needs its three hosted stop runs**, using the revised stop order.
 - **PR #147 and PR #152 are merged** with Alex's "yes, merge it" on each. A shop's copy runs a commit on `main` that Alex approved for that copy (`docs/TRIAL_DEPLOYMENT.md`, section 0, "The approved commit").
 - **Render and Cloudflare have answered in writing** about what they keep (plan section 3.4).
 - **The trial terms are final.** Alex has approved the text in writing (a lawyer's review is recommended), the blanks are filled in, and that shop's named person has accepted them.
@@ -76,12 +78,12 @@ So that anyone, Claude included, can find a shop's copy from just the shop's nam
 Claude isn't always on, and it only knows what's written down or what it can see. In a Claude Code session, Alex can ask:
 - **"List every running trial copy."** Claude lists **every** Render service named `margenx-trial-…`, Suspended ones included, because "Suspended" in Render isn't the same as stopped: a copy keeps running for about 2 minutes after Suspend (`docs/TRIAL_DEPLOYMENT.md`, section 5). For each one, it gives Render's displayed status, and then whether a stop is **verified**. That needs all four, seen now:
   - Render shows the service **Suspended** right now;
-  - the copy's log shows `stopping: asked to stop by the host` or `stopped now` **from its latest start**: the line comes after the most recent Suspend, and after the most recent Resume, deploy or restart in Render's events. A stop line from an earlier start proves nothing;
-  - its Cloudflare tunnel shows **Down**, with 0 connections, right now;
-  - the tunnel has no public hostname (the routes are empty), right now.
+  - the **latest instance's own stop line**, as `docs/TRIAL_DEPLOYMENT.md`, section 7, step 1.iv, defines it, from after the most recent Resume, deploy or restart in Render's events. That is either its `stopped now` (from the stop-now, which comes just before Suspend) or its `stopping: asked to stop by …` (after Suspend). A line from an earlier instance or an earlier start proves nothing;
+  - its Cloudflare tunnel shows **Down**, with 0 connections, right now, and seen after that stop line;
+  - the tunnel has no public hostname (the routes are empty), right now. A tunnel already deleted at the end of a trial (step 8) counts as Down with no routes.
 
   A copy without all four is reported as **possibly still running**. That includes a copy in the middle of section 7's restart check, which is running on purpose. Claude reports in the chat only, never on GitHub.
-- **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: Suspend first, the stop-now (see "Unresolved: the stop-now after Suspend" in step 8), delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
+- **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: the stop-now in Render's Shell first, then Suspend within section 7's 30-second deadline, delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
 
 **What Claude needs from Alex:** to be **signed in to Render and Cloudflare** in the browser Claude uses (the browser pane in the Claude app, or Chrome with the Claude extension). Alex signs in personally, including the two-step code. Claude never types a password or a code, and never asks for an API key or token.
 
@@ -141,7 +143,7 @@ In this order:
 2. [ ] **Add the single allow rule (policy)**, **named `margenx-trial-<shop-slug>`**, with the shop person's exact email and nothing else: `docs/TRIAL_DEPLOYMENT.md`, section 4.3 ("When added") and section 5, item 6. Never "Everyone", never "Bypass".
 3. [ ] **Ask Abrey to switch the website's Log in button on** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). The button is only a link. It lets nobody in: Cloudflare Access and the one invited email do that.
 4. [ ] **Check the main way in yourself, in a fresh private window** (a private or incognito window opened just for this, so no earlier login lets you skip a screen): margenx.org → **Log in** → **Log in to MargenX**. Cloudflare's MargenX login page, asking for an email, should appear. Don't type any email; just check the page appears. The approval note sends the shop down this exact path, so it has to work before the note goes out.
-5. [ ] **Send the one approval note** (template 2), with the one-page guide (`docs/TRIAL_SHOP_GUIDE.md`, its blanks filled in) attached. It's the only email the shop gets from us during the trial. It must give the trial's end date: D-009, item 2, and the operator checklist (item 8) require telling the shop its trial dates and sending the guide.
+5. [ ] **Send the one approval note** (template 2), with the one-page guide (`docs/TRIAL_SHOP_GUIDE.md`, its blanks filled in) attached. It's the only email the shop gets from us during the trial. It must give the trial's dates (from today until the end date and time): D-009, item 2, and the operator checklist (item 8) require telling the shop its trial dates and sending the guide.
 6. [ ] Check that the end-of-trial calendar reminder from step 3 is set, with the right date and time.
 
 ## Step 6. First-login help
@@ -173,7 +175,7 @@ During the trial, nothing changes on the copy. If something must change, stop it
 **Don't promise more than you can check.** You can say it's deleted from **our** mailbox. You can't check, so don't promise, anything about copies elsewhere: the shop's own sent mail, the email provider's own backups, or Formspree. (The trial form takes no files, but anything typed into it stays in Formspree's records.)
 
 ## Step 7. Before the end (no email to the shop)
-1. [ ] Confirm Abrey still has the end time, and has the stop card. (The stop-now step in Render's Shell can't be counted on yet: see "Unresolved: the stop-now after Suspend" in step 8.)
+1. [ ] Confirm Abrey still has the end time, and has the current stop card (PR #152's version: the stop-now first, then Suspend).
 2. [ ] If the shop asked to go over the results together, hold that meeting **before** the end. After the end, their results are gone.
 
 ## Step 8. The end of the trial (on the end date, or sooner if they ask)
@@ -181,10 +183,10 @@ The trial is free, so there's nothing to cancel and nothing to charge. Ending me
 - **If the shop asks to stop early,** act on it as soon as you read it. An early end uses the same stop as the planned one (D-009, item 3).
 - **If Alex can't do it,** Abrey uses the stop card (`docs/TRIAL_OPERATOR_CHECKLIST.md`, the last section).
 
-**Unresolved: the stop-now after Suspend.** In last night's release run (PR #152, comment of 2026-11-30, 04:40 UTC), Render's Web Shell disconnected the moment Suspend was pressed, even though it had been opened beforehand. So `stop_now.py` could not run after Suspend. Until release check 5 (`docs/TRIAL_RELEASE_CHECKS.md`) settles this, and Alex approves any change to the order, don't count on the stop-now. Section 7, step 1.ii, already says what to do when the Shell won't open: don't wait, and go on to the next step. Without the stop-now, an open tab stays connected until Render's own stop, about 2 minutes after Suspend.
+**The stop order changed on 2026-11-30.** In the release run, Render's Shell closed the moment Suspend was pressed, so the stop-now couldn't run after it. The order is now: the stop-now first, then Suspend when the command answers or 30 seconds after you start, whichever comes first, then delete the route, then check the stop with the latest instance's own evidence. It's in `docs/TRIAL_DEPLOYMENT.md`, section 7, and `docs/TRIAL_OPERATOR_CHECKLIST.md`, section E and the stop card, on PR #152's branch. Alex approved it on PR #152 (comment of 2026-11-30, 18:38 UTC), after its manual review passed. **Hosted proof is still pending:** check 5's three stop runs on Render (`docs/TRIAL_RELEASE_CHECKS.md`) must pass before any shop's trial.
 
-1. [ ] **Stop the copy**, in the exact order of `docs/TRIAL_OPERATOR_CHECKLIST.md`, section E, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7: Suspend first, then the stop-now, then delete the public hostname, then remove the email from the Access rule, revoke its sessions, and verify the cutoff with the restart check. **Removing the email alone never ends a trial** (section 7, last line).
-2. [ ] **The stop is complete** only when section 7, step 1.iv, is seen (tunnel Down, the `stopped now` or `stopping` log line, Render Suspended, routes empty).
+1. [ ] **Stop the copy**, in the exact order of `docs/TRIAL_OPERATOR_CHECKLIST.md`, section E, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7 (PR #152's versions): the stop-now first, then Suspend within 30 seconds, then delete the public hostname, then remove the email from the Access rule, revoke its sessions, and verify the cutoff with the restart check. **Removing the email alone never ends a trial** (section 7, last line).
+2. [ ] **The stop is complete** only when section 7, step 1.iv, is seen **from the latest instance**: its own `stopped now` or `stopping` log line, then the tunnel Down, Render Suspended and the routes empty.
 3. [ ] **Ask Abrey to switch the website's Log in button off.**
 4. [ ] **No "trial ended" email** for a trial that ends on its date. The approval note already gave the date. **Two exceptions** come from the trial terms, not from habit:
    - if **we** end a trial early, we must tell the shop (terms, section 7: either side ends it "by telling the other"), in a one-line note sent after the stop is complete;
@@ -192,7 +194,7 @@ The trial is free, so there's nothing to cancel and nothing to charge. Ending me
 
    A suspected data problem is different again: it follows the terms' incident notice (section 8), not this checklist.
 5. [ ] **Nothing brings it back.** Never press Resume, Restart or Deploy on an ended trial's copy, except for the restart check (`docs/TRIAL_DEPLOYMENT.md`, section 8).
-6. [ ] Record privately what was done and when. On #131, write only "shop A's trial ended", with no name or figures.
+6. [ ] **Delete the copy's tunnel**, then record privately what was done and when (`docs/TRIAL_OPERATOR_CHECKLIST.md`, item 8). On #131, write only "shop A's trial ended", with no name or figures.
 7. [ ] **The next shop** starts again at step 3, and only now: trials never overlap.
 
 ---
@@ -237,7 +239,7 @@ Send it only after step 5, items 1 to 4: the allow rule is in, the website's Log
 >
 > You're approved. To start, click Log in on margenx.org and, when asked, enter [invited email address]. Cloudflare, our login service, will then email you a one-time code. Type it in and you are in. There is no password. If the code does not arrive within a few minutes, please check your spam folder.
 >
-> Your trial ends on [end date] at [end time], Miami time, when we turn off your copy of MargenX. It is free, so there is nothing to cancel. The attached one-page guide shows how to add your QuickBooks report. Please never email us a financial file. If you need help or would like to stop early, just reply to this email.
+> Your trial runs from today until [end date] at [end time], Miami time, when we turn off your copy of MargenX. It is free, so there is nothing to cancel. The attached one-page guide shows how to add your QuickBooks report. Please never email us a financial file. If you need help or would like to stop early, just reply to this email.
 >
 > Sincerely,
 >
