@@ -103,7 +103,7 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
 1. Open the copy's **Shell** in advance for the closeout run only. For the early-end and emergency runs, open it **only when the stop starts**, as an emergency would: this measures how long the Shell takes to open.
 2. Run the stop procedure (`docs/TRIAL_DEPLOYMENT.md`, section 7), in its order: the stop-now, then Suspend, then the route.
 3. **Record, in UTC to the second:**
-   - the stop started (and, for the early-end and emergency runs, the Shell ready);
+   - the stop started, and the copy's instance (and, for the early-end and emergency runs, the Shell ready);
    - the stop-now asked;
    - the `stopping now` and `stopped now` lines;
    - **the open tab showing "Connecting"**;
@@ -111,11 +111,11 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
    - the tunnel Down;
    - Render's later `stopping: asked to stop by the host` line;
    - the route deleted;
-   - and whether any `margenx-trial: running` line appears after the stop-now.
+   - and whether any line from another instance (a `running` line or any other) appears after the stop started. If one does, the stop counts as complete only with that instance's own stop line and the tunnel Down after it (`docs/TRIAL_DEPLOYMENT.md`, section 7, step 1.iv).
 4. **Pass, for each of the three runs:**
    - the open tab is cut within **10 seconds** of the stop-now;
-   - Suspend is pressed within **30 seconds** of the stop starting;
-   - **no `margenx-trial: running` line after the stop-now**, and nothing restarts the copy until Resume.
+   - Suspend is pressed within **30 seconds** of the stop starting: when the command answers or at 30 seconds, whichever comes first, even if the command is still running;
+   - **no other instance starts after the stop-now** (no line from a new instance, `running` or otherwise), and nothing restarts the copy until Resume.
 
    **If the Shell can't be used within 30 seconds** in the early-end or emergency run, that run **FAILS**, even if the closeout passes: Suspend then goes ahead without the stop-now, and the stop falls back to Render's ~2-minute stop. Check 5 then stays **blocked** until another emergency procedure is reviewed, approved by Alex, and shown in all three runs.
 5. **The closed-mode proof** (the B4 gap), once, during the restart check: before resuming, keep **Alex's exact-email rule** on the Access application (the operator-only copy), set `MARGINX_TRIAL_CLOSED=1`, Resume, reconnect the route, and log in with Alex's code. **Pass:** the page says **"This MargenX trial copy is closed."**, and the browser's developer tools show the response header **`X-MargenX-Gate: closed`**. That request passed Cloudflare and was refused by MargenX itself. Also run the self-check in the Shell: it must say **closed mode**. Then finish the restart check as written (rule removed, sessions revoked, both ways back in refused), and Suspend again.
