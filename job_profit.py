@@ -10,7 +10,12 @@ A result is shown as complete only when the job has sales, labor and materials o
 work recorded, every cost line's type is known, none of its lines failed to import, and the
 costs file has no unlinked cost that could belong to it (only clear overhead and payment-
 processing fees are exempt). Otherwise it is provisional (shown, marked, with the reasons) or
-unavailable (no figure at all). Customer totals inherit their jobs' status. Money is exact
+unavailable (no figure at all).
+
+One answer of the owner's can stand in for the files (Alex's approval, "ya do that", 2026-11-30): that a job
+with no labor line at all had no labor (outsourced, or done by the owner unpaid). It clears that job's
+"No labor recorded." reason and nothing else; every amount stays as the files have it, and the job says it
+relies on the answer (no_labor_by_owner). Customer totals inherit their jobs' status. Money is exact
 Decimal throughout; nothing is rounded, estimated or allocated.
 """
 from __future__ import annotations
@@ -62,6 +67,9 @@ OUTSOURCED_TYPES = {
     "contract printing",
 }
 
+# The one reason the owner's "no labor on this job" answer clears (Alex's approval, "ya do that", 2026-11-30).
+NO_LABOR = "No labor recorded."
+
 STATUS_ORDER = ("complete", "provisional", "unavailable")
 STATUS_LABELS = {"complete": "Complete", "provisional": "Provisional", "unavailable": "Unavailable"}
 BASIS = ("Direct job contribution: sales billed on each job's invoice lines (credits included) minus every cost "
@@ -103,6 +111,9 @@ class JobResult:
     status: str
     reasons: list[str] = field(default_factory=list)
     description: str = ""  # the first description on the job's invoice lines, for display only
+    # The owner said this job had no labor (no labor line at all in the files): its NO_LABOR reason was left out
+    # because of that answer, and its status relies on it.
+    no_labor_by_owner: bool = False
 
     @property
     def total_costs(self) -> Decimal:
@@ -167,8 +178,12 @@ def format_money(amount: Decimal) -> str:
     return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
 
-def job_profit(invoices: IntakeResult, costs: IntakeResult) -> ProfitReport:
-    """Direct job contribution per job and per customer, from one invoice file and one cost file."""
+def job_profit(invoices: IntakeResult, costs: IntakeResult, no_labor: frozenset[str] = frozenset()) -> ProfitReport:
+    """Direct job contribution per job and per customer, from one invoice file and one cost file.
+
+    no_labor: the jobs the owner said had no labor. For each, the NO_LABOR reason is left out, only when the files
+    have no labor line for that job at all ("Labor recorded only as $0.00." is never cleared), and the job is marked
+    no_labor_by_owner. No amount changes; every other reason still applies."""
     if invoices.kind != "invoices" or costs.kind != "costs":
         raise ValueError("Pass one invoices result and one costs result.")
     report = ProfitReport(available=False, invoice_dates=_dates(invoices.accepted), cost_dates=_dates(costs.accepted))
@@ -256,6 +271,7 @@ def job_profit(invoices: IntakeResult, costs: IntakeResult) -> ProfitReport:
         if job:
             customers[job] |= names
 
+    owner_no_labor: set[str] = set()  # jobs whose NO_LABOR reason the owner's answer cleared
     for job in sorted(set(sales) | set(job_costs) | set(missing)):
         if job not in sales and job not in job_costs:
             # Only failed lines: kept, with no figure, so its customer's total isn't complete.
@@ -285,7 +301,12 @@ def job_profit(invoices: IntakeResult, costs: IntakeResult) -> ProfitReport:
             # A category counts as recorded only with an amount above $0.00 (costs are never
             # negative): a $0.00 placeholder line is kept, but proves nothing was spent.
             if typed and not amounts["labor"] > 0:
-                reasons.append("Labor recorded only as $0.00." if counts["labor"] else "No labor recorded.")
+                if counts["labor"]:
+                    reasons.append("Labor recorded only as $0.00.")
+                elif job in no_labor:
+                    owner_no_labor.add(job)  # the owner's answer stands in for a labor line: this reason only
+                else:
+                    reasons.append(NO_LABOR)
             if typed and not (amounts["materials"] > 0 or amounts["outsourced"] > 0):
                 reasons.append("Materials or outsourced work recorded only as $0.00."
                                if counts["materials"] or counts["outsourced"]
@@ -315,7 +336,8 @@ def job_profit(invoices: IntakeResult, costs: IntakeResult) -> ProfitReport:
                                    "number, so they may belong to this job.")
             status = "provisional" if reasons else "complete"
         report.jobs.append(JobResult(job, tuple(sorted(customers[job])), sales.get(job, ZERO), dict(amounts),
-                                     invoice_lines.get(job, 0), sum(counts.values()), status, reasons))
+                                     invoice_lines.get(job, 0), sum(counts.values()), status, reasons,
+                                     no_labor_by_owner=job in owner_no_labor))
 
     # Job numbers that differ only in capitals, spaces or punctuation are kept apart, never merged,
     # but their money may belong to one job, so none of them is complete until the owner says.
@@ -402,6 +424,9 @@ def job_profit(invoices: IntakeResult, costs: IntakeResult) -> ProfitReport:
     if matched_by_owner:
         report.notes.append(f"{len(matched_by_owner)} cost line(s) worth {format_money(sum(matched_by_owner, ZERO))} "
                             "had no job number in the file; you said which job each was for.")
+    if owner_no_labor:
+        report.notes.append(f"You said {len(owner_no_labor)} job(s) had no labor: {', '.join(sorted(owner_no_labor))}. "
+                            "Their status relies on that answer; their amounts are as in the files.")
     if not_for_a_job:
         report.notes.append(f"{len(not_for_a_job)} cost line(s) worth {format_money(sum(not_for_a_job, ZERO))} had no "
                             "job number in the file; you said they aren't for any job, so they're counted with overhead.")

@@ -276,6 +276,9 @@ def messages(at) -> list[str]:
     import html as _html
     out = [e.value for e in (*at.success, *at.info, *at.warning)]
     for m in at.markdown:
-        if "mx-attn" in m.value:
-            out += [_html.unescape(t) for t in re.findall(r'<div class="(?:t chk|c)">(.*?)</div>', m.value)]
+        if "mx-attn" in m.value:  # the static card, or the app's note
+            out += [_html.unescape(t) for t in re.findall(r'<div class="(?:t chk|c|mx-attn-note)">(.*?)</div>',
+                                                         m.value)]
+        elif m.value.startswith('<div class="mx-item">'):  # a line of the app's attention box
+            out += [_html.unescape(t) for t in re.findall(r'<div class="t">(.*?)</div>', m.value)]
     return out

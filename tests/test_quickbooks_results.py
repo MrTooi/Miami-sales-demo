@@ -311,7 +311,8 @@ class ScreenTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         pages = [root / "app.py", root / "trial_app.py", root / "marginx_pilot.py", *(root / "pages").glob("*.py")]
         self.assertEqual([], [p.name for p in pages if "quickbooks_results" in p.read_text()])
-        self.assertIn("qresults.results_screen(report, answers, check)", (root / "quickbooks_upload.py").read_text())
+        self.assertIn("qresults.results_screen(report, answers, check, questions_key=key)",
+                      (root / "quickbooks_upload.py").read_text())
 
 
 if __name__ == "__main__":

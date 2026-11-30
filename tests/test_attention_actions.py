@@ -1,0 +1,335 @@
+""""What needs your attention" with buttons (Alex, "ya do that", 2026-11-30).
+
+- Fix it on the CSV path: "Did this job have labor?". Only "No labor on this job" clears anything, and only that job's
+  "No labor recorded." reason; the job then goes through the normal code (job_profit) and its figure, customer and
+  every total follow. Amounts never change. The answer is keyed to the exact files: a changed file asks again.
+- Fix it on the QuickBooks path: the open question that can clear a line, asked inside that line, with the questions
+  flow's own widgets and saving; once the answer clears the hold, the line is gone.
+- Got it: business news moves to "Reviewed (N)"; no figure changes; "Show again" brings it back.
+
+Made-up files only: every customer, job and amount here is fictional.
+"""
+import re
+import sys
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+
+import job_profit as jp  # noqa: E402
+import marginx_insights as mi  # noqa: E402
+import marginx_ui as ui  # noqa: E402
+import quickbooks_fixtures as fx  # noqa: E402
+from test_marginx_ui import report_from  # noqa: E402
+
+PAGE = HERE.parent / "pages" / "1_MargenX_Import.py"
+SALES = ("Invoice,Date,Customer,Job,Amount\nI-1,10/21/2026,X (fictional),J-1,100.00\n"
+         "I-2,10/22/2026,Y (fictional),J-2,100.00\nI-3,10/23/2026,Y (fictional),J-3,100.00\n")
+# J-1: materials only (just "No labor recorded."). J-2: nothing but a $0.00 labor line and materials. J-3: labor and
+# materials (Complete).
+COSTS = ("Bill,Date,Vendor,Job,Type,Amount\nB-1,10/21/2026,Paper (fictional),J-1,Materials,30.00\n"
+         "B-2,10/22/2026,Crew (fictional),J-2,Labor,0.00\nB-3,10/22/2026,Paper (fictional),J-2,Materials,30.00\n"
+         "B-4,10/23/2026,Crew (fictional),J-3,Labor,20.00\nB-5,10/23/2026,Paper (fictional),J-3,Materials,30.00\n")
+
+
+def read(invoices: str, costs: str):
+    """The two intake results, as the page reads them (job_profit's input)."""
+    import job_intake as ji
+    out = []
+    for data, kind in ((invoices, "invoices"), (costs, "costs")):
+        headers, rows = ji.read_csv(data.encode())
+        out.append(ji.intake(headers, rows, ji.suggest_mapping(headers, kind), kind, "MM/DD/YYYY"))
+    return out
+
+
+def jobs(report) -> dict:
+    return {j.job_id: j for j in report.jobs}
+
+
+class NoLaborAnswerTests(unittest.TestCase):
+    """job_profit with the owner's "no labor on this job" answer (no_labor): the status logic itself."""
+
+    def test_the_answer_clears_that_reason_only_for_that_job(self):
+        sales = ("Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,X (fictional),J-1,100.00\n"
+                 "I-2,10/02/2026,Y (fictional),J-5,100.00\n")
+        costs_text = ("Bill,Date,Vendor,Job,Type,Amount\nB-1,10/01/2026,Paper (fictional),J-1,Materials,30.00\n"
+                      "B-2,10/02/2026,Paper (fictional),J-5,Materials,30.00\n")
+        invoices, costs = read(sales, costs_text)
+        before = jobs(jp.job_profit(invoices, costs))
+        self.assertEqual([jp.NO_LABOR], before["J-1"].reasons)
+        self.assertEqual([jp.NO_LABOR], before["J-5"].reasons)
+        after = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"})))
+        self.assertEqual(("complete", [], True), (after["J-1"].status, after["J-1"].reasons, after["J-1"].no_labor_by_owner))
+        # The other job, with the same reason, is untouched.
+        self.assertEqual(("provisional", [jp.NO_LABOR], False),
+                         (after["J-5"].status, after["J-5"].reasons, after["J-5"].no_labor_by_owner))
+        # Amounts never change.
+        for job in ("J-1", "J-5"):
+            self.assertEqual((before[job].sales, before[job].costs, before[job].contribution),
+                             (after[job].sales, after[job].costs, after[job].contribution))
+
+    def test_no_other_reason_is_ever_cleared(self):
+        # No labor and no materials: the materials reason stays, so the job stays provisional.
+        report = report_from(b"Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\n",
+                             b"Bill,Date,Vendor,Job,Type,Amount\nB-1,10/01/2026,X,J-1,Other,10.00\n")
+        self.assertIn(jp.NO_LABOR, report.jobs[0].reasons)
+        invoices, costs = read("Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\n",
+                               "Bill,Date,Vendor,Job,Type,Amount\nB-1,10/01/2026,X,J-1,Other,10.00\n")
+        job = jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"})).jobs[0]
+        self.assertEqual(("provisional", ["No materials or outsourced work recorded."], True),
+                         (job.status, job.reasons, job.no_labor_by_owner))
+        # A $0.00 labor line is never cleared by the answer.
+        invoices, costs = read(SALES, COSTS)
+        j2 = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-2"})))["J-2"]
+        self.assertEqual(("provisional", ["Labor recorded only as $0.00."], False),
+                         (j2.status, j2.reasons, j2.no_labor_by_owner))
+        # A cost with no job number still holds every job back.
+        invoices, costs = read(SALES, COSTS + "B-9,10/03/2026,Paper (fictional),,Materials,5.00\n")
+        j1 = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"})))["J-1"]
+        self.assertEqual("provisional", j1.status)
+        self.assertNotIn(jp.NO_LABOR, j1.reasons)
+        self.assertTrue(any("no job number" in r for r in j1.reasons), j1.reasons)
+        # Rows that couldn't be read still hold the job back.
+        invoices, costs = read(SALES, COSTS + "B-8,10/03/2026,Paper (fictional),J-1,Materials,abc\n")
+        j1 = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"})))["J-1"]
+        self.assertEqual("provisional", j1.status)
+        self.assertTrue(any("couldn't be imported" in r for r in j1.reasons), j1.reasons)
+
+    def test_a_job_with_labor_is_not_marked_by_the_answer(self):
+        invoices, costs = read(SALES, COSTS)
+        j3 = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-3"})))["J-3"]
+        self.assertEqual(("complete", False), (j3.status, j3.no_labor_by_owner))
+
+    def test_look_alike_job_numbers_stay_provisional(self):
+        invoices, costs = read("Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A (fictional),J-1,100.00\n"
+                               "I-2,10/01/2026,A (fictional),j 1,50.00\n",
+                               "Bill,Date,Vendor,Job,Type,Amount\nB-1,10/01/2026,P,J-1,Materials,30.00\n"
+                               "B-2,10/01/2026,C,j 1,Labor,10.00\nB-3,10/01/2026,P,j 1,Materials,10.00\n")
+        j1 = jobs(jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"})))["J-1"]
+        self.assertEqual("provisional", j1.status)
+        self.assertTrue(any("look alike" in r for r in j1.reasons), j1.reasons)
+
+    def test_the_customer_and_every_total_follow_through_the_normal_code(self):
+        invoices, costs = read(SALES, COSTS)
+        before = jp.job_profit(invoices, costs)
+        after = jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"}))
+        x_before = next(c for c in before.customers if c.customer == "X (fictional)")
+        x_after = next(c for c in after.customers if c.customer == "X (fictional)")
+        self.assertEqual(("provisional", "complete"), (x_before.status, x_after.status))
+        self.assertEqual(x_before.contribution, x_after.contribution)
+        s_before, s_after = mi.summarize(before), mi.summarize(after)
+        self.assertEqual((s_before.sales, s_before.left_after_job_costs), (s_after.sales, s_after.left_after_job_costs))
+        self.assertEqual((1, 2), (s_before.complete_jobs, s_after.complete_jobs))
+        self.assertTrue(any("You said 1 job(s) had no labor: J-1." in n for n in after.notes), after.notes)
+        self.assertFalse(any("had no labor" in n for n in before.notes))
+
+    def test_the_note_beside_the_job(self):
+        invoices, costs = read(SALES, COSTS)
+        report = jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"}))
+        html = []
+        from unittest import mock
+        with mock.patch.object(ui, "_html", html.append):
+            ui.results(report, mi.summarize(report), mi.attention(report), "Sales dated Oct 1, 2026")
+        html = "".join(html)
+        j1 = html[html.index("· J-1</small>"):]
+        j1 = j1[:j1.index("</summary>")]
+        self.assertIn(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', j1)  # beside the job, in its own row
+        self.assertIn('<span class="mx-tag complete">Complete</span>', j1)
+        self.assertNotIn(ui.NO_LABOR_FINAL, html[:html.index("· J-1</small>")])  # only beside that job
+        # Still held back for another reason: it says only that the answer was given, never "Final".
+        invoices, costs = read(SALES, COSTS + "B-9,10/03/2026,Paper (fictional),,Materials,5.00\n")
+        report = jp.job_profit(invoices, costs, no_labor=frozenset({"J-1"}))
+        self.assertEqual(ui.NO_LABOR_SAID, ui.owner_answer_note(jobs(report)["J-1"]))
+
+
+def page(sales=SALES, costs=COSTS, sample_set="test"):
+    """The real upload page on two made-up files a test can rewrite between runs."""
+    tmp = tempfile.TemporaryDirectory()
+    paths = Path(tmp.name, "fictional_invoices.csv"), Path(tmp.name, "fictional_costs.csv")
+    paths[0].write_text(sales, encoding="utf-8")
+    paths[1].write_text(costs, encoding="utf-8")
+    source = PAGE.read_text(encoding="utf-8")
+    if sample_set == "test":  # the made-up pair above, in place of the messy test files
+        source = source.replace('SAMPLES = Path(_REPO_ROOT) / "sample_data" / "marginx"',
+                                f"SAMPLES = Path({tmp.name!r})").replace(
+            'DEFAULT_SAMPLE_SET = "demo"', 'DEFAULT_SAMPLE_SET = "test"')
+    at = (AppTest.from_string(source, default_timeout=60) if sample_set == "test"
+          else AppTest.from_file(str(PAGE), default_timeout=60))
+    at.run()
+    assert not at.exception, at.exception
+    return at, paths, tmp
+
+
+def status_of(at, job):
+    table = next(d.value for d in at.dataframe if "Direct contribution" in d.value.columns and "Job" in d.value.columns)
+    row = table.set_index("Job").loc[job]
+    return row["Status"], row["Direct contribution"]
+
+
+def html(at) -> str:
+    return " ".join(m.value for m in at.markdown)
+
+
+def cards(at) -> str:
+    return next(m.value for m in at.markdown if m.value.startswith('<div class="mx-grid">'))
+
+
+def button(at, label, *, contains=""):
+    return next(b for b in at.button if b.label == label and contains in (b.key or ""))
+
+
+class CsvFixItTests(unittest.TestCase):
+    def setUp(self):
+        self.at, self.paths, self.tmp = page()
+        self.addCleanup(self.tmp.cleanup)
+
+    def fix(self, job_title, choice, fresh=True):
+        at = self.at
+        button(at, "Fix it", contains=ui.row_id(job_title)).click().run()
+        self.assertFalse(at.exception, at.exception)
+        question = next(r for r in at.radio if r.label == "Did this job have labor?")
+        self.assertEqual([ui.NO_LABOR_CHOICES[k] for k in (ui.NO_LABOR_NONE, ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE)],
+                         list(question.options))
+        if fresh:
+            self.assertIsNone(question.value)  # nothing chosen for the owner
+        question.set_value(choice).run()
+        button(at, "Save answer", contains="nolabor-save").click().run()
+        self.assertFalse(at.exception, at.exception)
+
+    def test_no_labor_makes_only_that_job_complete_and_says_why(self):
+        at = self.at
+        self.assertEqual("Provisional", status_of(at, "J-1")[0])
+        before = cards(at)
+        self.assertIn("From all 3 jobs · some still need a check", before)
+        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        self.assertEqual(("Complete", "$70.00"), status_of(at, "J-1"))
+        self.assertEqual("Provisional", status_of(at, "J-2")[0])  # its $0.00 labor line isn't cleared
+        page_html = html(at)
+        self.assertIn(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', page_html)  # beside the job
+        self.assertEqual(1, page_html.count('<span class="mx-ans">'))  # beside J-1 only
+        # In the details too, with a way to take it back.
+        self.assertIn(f"Job J-1: {ui.NO_LABOR_FINAL}.", [m.value for m in at.markdown])
+        self.assertTrue(any("You said 1 job(s) had no labor: J-1." in c.value for c in at.caption))
+        # Every total follows: same amounts, one more Complete job.
+        after = cards(at)
+        self.assertIn('<div class="l">Sales</div><div class="v ">$300</div>', after)
+        self.assertIn('<div class="l">Left after job costs</div><div class="v green">$190</div>', after)
+        self.assertIn('<div class="l">Left after job costs</div><div class="v green">$190</div>', before)
+        self.assertIn("0 of 2</div>", after)  # Jobs losing money: of the Complete ones
+        self.assertIn("0 of 1</div>", before)
+        # The attention line about J-1 is gone.
+        self.assertNotIn("Job J-1 needs a check", page_html)
+
+    def test_the_other_answers_keep_the_hold(self):
+        for n, choice in enumerate((ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE)):
+            self.fix("Job J-1 needs a check", choice, fresh=n == 0)  # the second time, the first answer shows
+            self.assertEqual("Provisional", status_of(self.at, "J-1")[0], choice)
+            self.assertNotIn(ui.NO_LABOR_FINAL, html(self.at))
+
+    def test_a_changed_file_asks_again(self):
+        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        self.assertEqual("Complete", status_of(self.at, "J-1")[0])
+        self.paths[1].write_text(COSTS + "B-7,10/23/2026,Paper (fictional),J-3,Materials,1.00\n", encoding="utf-8")
+        self.at.run()
+        self.assertFalse(self.at.exception, self.at.exception)
+        self.assertEqual("Provisional", status_of(self.at, "J-1")[0])
+        self.assertNotIn(ui.NO_LABOR_FINAL, html(self.at))
+
+    def test_taking_the_answer_back(self):
+        self.fix("Job J-1 needs a check", ui.NO_LABOR_NONE)
+        button(self.at, "Take back").click().run()
+        self.assertEqual("Provisional", status_of(self.at, "J-1")[0])
+
+
+class GotItTests(unittest.TestCase):
+    def test_got_it_moves_news_to_reviewed_and_changes_no_figure(self):
+        at, _, tmp = page(sample_set="demo")
+        self.addCleanup(tmp.cleanup)
+        title = "Rush banner (next-day) · J-105 lost $140"
+        before_cards = cards(at)
+        before_tables = [d.value.to_csv() for d in at.dataframe]
+        attention = next(e for e in at.expander if e.label.startswith("What needs your attention"))
+        count = int(re.search(r"\((\d+)\)", attention.label).group(1))
+        button(at, "Got it", contains=ui.row_id(title)).click().run()
+        self.assertFalse(at.exception, at.exception)
+        attention = next(e for e in at.expander if e.label.startswith("What needs your attention"))
+        self.assertEqual(f"What needs your attention ({count - 1})", attention.label)
+        reviewed = next(e for e in at.expander if e.label == "Reviewed (1)")
+        self.assertTrue(any(title in m.value for m in reviewed.markdown))
+        self.assertEqual(before_cards, cards(at))  # "Jobs losing money" and every card unchanged
+        self.assertEqual(before_tables, [d.value.to_csv() for d in at.dataframe])
+        button(at, "Show again").click().run()
+        attention = next(e for e in at.expander if e.label.startswith("What needs your attention"))
+        self.assertEqual(f"What needs your attention ({count})", attention.label)
+        self.assertEqual([], [e for e in at.expander if e.label.startswith("Reviewed")])
+
+    def test_missing_information_never_gets_got_it(self):
+        at, _, tmp = page(sample_set="demo")
+        self.addCleanup(tmp.cleanup)
+        got = {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Got it"}
+        report_titles = ["Class schedule banners · J-108 needs a check"]
+        self.assertFalse(got & {ui.row_id(t) for t in report_titles})
+        self.assertIn(ui.row_id("Class schedule banners · J-108 needs a check"),
+                      {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"})
+
+
+class QuickBooksFixItTests(unittest.TestCase):
+    def test_fix_it_asks_the_question_inside_the_line_and_the_line_goes_once_answered(self):
+        import test_quickbooks_upload as up
+        at = up.page({"pnl.xlsx": up.made_up_pnl()})
+        line = "$500.00 held · Row 20 is a cost, but whether it's a job cost or overhead isn't known yet."
+        self.assertIn(line, fx.messages(at))
+        top = [r.key for r in at.radio if r.label == "Your answer"]
+        self.assertEqual(1, len(top))  # the first question, at the top
+        button(at, "Fix it", contains=ui.row_id(line)).click().run()
+        self.assertFalse(at.exception, at.exception)
+        asked = [r for r in at.radio if r.label == "Your answer" and "account" in r.key]
+        self.assertEqual(1, len(asked))  # once, inside the line: never twice on the page
+        self.assertEqual(1, len([r for r in at.radio if r.key == top[0]]))  # the top question is still there
+        radio = asked[0]
+        radio.set_value(next(o for o in radio.options if o.startswith("Overhead"))).run()
+        next(b for b in at.button if b.label == "Save answer" and "account" in b.key).click().run()
+        self.assertFalse(at.exception, at.exception)
+        self.assertNotIn(line, fx.messages(at))  # the hold is cleared: the line is gone
+        self.assertIn("$1,000.00 held · Row 16 is a cost, but whether it's a job cost or overhead isn't known yet.",
+                      fx.messages(at))  # the other lines stay
+        self.assertEqual([], [r for r in at.radio if "account" in r.key and "Office" in r.key])
+
+
+    def test_the_question_at_the_top_moves_into_the_line_and_is_never_shown_twice(self):
+        import test_quickbooks_upload as up
+        at = up.page({"pnl.xlsx": up.made_up_pnl()})
+        line = ("Customer X (fictional): no job costs are counted for this customer in this report yet, or they add up "
+                "to $0 or less (credits included), so its profit may be misstated.")
+        jobs_key = next(r.key for r in at.radio if r.label == "Your answer")
+        self.assertIn("-jobs-", jobs_key)  # the sub-customers question is the one at the top
+        button(at, "Fix it", contains=ui.row_id(line)).click().run()
+        self.assertFalse(at.exception, at.exception)
+        keys = [r.key for r in at.radio if r.label == "Your answer"]
+        self.assertEqual(1, keys.count(jobs_key))  # once: inside the line now
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertTrue(any("-jobs-" not in k for k in keys), keys)  # the top moved on to the next question
+        # Closing it puts it back at the top.
+        button(at, "Close", contains=ui.row_id(line)).click().run()
+        self.assertEqual(jobs_key, next(r.key for r in at.radio if r.label == "Your answer"))
+
+
+    def test_two_lines_waiting_on_one_question_open_it_under_the_line_clicked(self):
+        import test_quickbooks_upload as up
+        at = up.page({"pnl.xlsx": up.made_up_pnl()})
+        first = "$1,000.00 held · Row 16 is a cost, but whether it's a job cost or overhead isn't known yet."
+        second = "$2,100.00 held · Row 17 is a cost, but whether it's a job cost or overhead isn't known yet."
+        button(at, "Fix it", contains=ui.row_id(second)).click().run()
+        self.assertFalse(at.exception, at.exception)
+        self.assertEqual([ui.row_id(second)], [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Close"])
+        self.assertIn(ui.row_id(first), [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"])
+        self.assertEqual(1, len([r for r in at.radio if r.label == "Your answer" and "account" in r.key]))
+
+
+if __name__ == "__main__":
+    unittest.main()

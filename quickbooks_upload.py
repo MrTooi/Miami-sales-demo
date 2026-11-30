@@ -181,7 +181,7 @@ def show(found: Sorted, results_area, *, key: str) -> tuple[bool, set[str]]:
         ui._html(f'<div id="{qresults.QUESTIONS_ANCHOR}"></div>')
         answers = qscreens.question_screen(report, check, key=key)
         st.divider()
-        qresults.results_screen(report, answers, check)
+        qresults.results_screen(report, answers, check, questions_key=key)
     # The steps column says "See your money" once no question is left (the figures may still need a check).
     done = not qq.open_questions(report, answers, check).questions
     return done, {"invoices", "costs"}

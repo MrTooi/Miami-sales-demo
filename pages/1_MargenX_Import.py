@@ -569,19 +569,75 @@ with main:
                         + " and ".join(extra) + " file" + ("s" if len(extra) > 1 else "") + " below.")
             return False
         sources = (SOURCE_KEYS[id(invoices[0])], SOURCE_KEYS[id(costs[0])])
-        report = jp.job_profit(invoices[0], which_job(invoices[0], costs[0], sources))
+        files = files_key(invoices[0], costs[0], sources)
+        # The owner's "Did this job have labor?" answers, for these exact files (a changed file asks again), this
+        # session only. Only "No labor on this job" clears anything: that job's "No labor recorded." reason.
+        labor = st.session_state.setdefault(f"nolabor-{files}", {})
+        no_labor = frozenset(job for job, choice in labor.items() if choice == ui.NO_LABOR_NONE)
+        report = jp.job_profit(invoices[0], which_job(invoices[0], costs[0], sources), no_labor=no_labor)
         if not report.available:
             for reason in report.reasons:
                 st.info(ui.md_text(reason))
             return False
-        ui.results(report, mi.summarize(report), mi.attention(report), mi.period_text(report))
+        ui.results(report, mi.summarize(report), mi.attention(report), mi.period_text(report),
+                   ui.ResultsActions(f"attn-{files}", labor_fixes(report, files, labor)))
         for note in report.notes:
             # The overhead note is already shown as the "after overhead" line; the rest stay visible here.
             if "overhead or fee line" not in note:
                 st.caption(ui.md_text(note))
         with st.expander("All the details: every job, customer and how the figures are worked out"):
             _details(report)
+            said = [j for j in report.jobs if j.no_labor_by_owner]
+            if said:
+                st.markdown("**Your answers about labor**")
+                for job in said:
+                    words, take_back = st.columns([4, 1], vertical_alignment="center")
+                    words.markdown(ui.md_text(f"{mi.job_name(job)}: {ui.owner_answer_note(job)}."))
+                    if take_back.button("Take back", key=f"nolabor-back-{files}-{job.job_id}"):
+                        labor.pop(job.job_id, None)
+                        st.rerun()
         return True
+
+
+    def files_key(invoices: ji.IntakeResult, costs: ji.IntakeResult, sources: tuple[str, str]) -> str:
+        """Both files themselves (name, exact bytes, every reading choice) and what was read from them: answers keyed
+        to it are asked again after any change to either file."""
+        return hashlib.sha256(repr((sources, [(r.kind, r.headers, r.mapped_fields, r.total_rows, r.accepted,
+                                               r.rejected, r.skipped) for r in (invoices, costs)])).encode("utf-8")
+                              ).hexdigest()[:32]
+
+
+    def labor_fixes(report: jp.ProfitReport, files: str, labor: dict) -> dict:
+        """Fix it on each attention line about a job with "No labor recorded.": the question "Did this job have
+        labor?", asked inside that line. Only "No labor on this job" clears that reason; the other two keep it."""
+        opened = f"nolabor-open-{files}"
+        fixes = {}
+        for job in report.jobs:
+            if jp.NO_LABOR not in job.reasons:
+                continue
+
+            def toggle(job_id=job.job_id):
+                st.session_state[opened] = None if st.session_state.get(opened) == job_id else job_id
+
+            def render(job=job):
+                choices = list(ui.NO_LABOR_CHOICES)
+                given = labor.get(job.job_id)
+                choice = st.radio("Did this job have labor?", choices,
+                                  index=choices.index(given) if given in choices else None,
+                                  format_func=ui.NO_LABOR_CHOICES.get, key=f"nolabor-pick-{files}-{job.job_id}")
+                st.caption("The files have no labor line for this job. MargenX can't tell on its own whether that's "
+                           "right. Your answer changes no amount.")
+                if st.button("Save answer", type="primary", disabled=choice is None,
+                             key=f"nolabor-save-{files}-{job.job_id}"):
+                    labor[job.job_id] = choice
+                    st.session_state[opened] = None
+                    st.rerun()
+
+            fix = (st.session_state.get(opened) == job.job_id, toggle, render)
+            fixes[f"{mi.job_name(job)} needs a check"] = fix
+            if job.contribution is not None and job.contribution < 0:
+                fixes[f"{mi.job_name(job)} may have lost {mi.money(-job.contribution)}"] = fix
+        return fixes
 
 
     def which_job(invoices: ji.IntakeResult, costs: ji.IntakeResult, sources: tuple[str, str]) -> ji.IntakeResult:
@@ -606,8 +662,7 @@ with main:
         # Answers are keyed to both files themselves (name, exact bytes, every reading choice) and to what was
         # read from them, so any change to either file, even one the reader drops (a report title, the file's
         # name), asks again instead of applying old answers to other records.
-        asked = hashlib.sha256(repr((sources, [(r.kind, r.headers, r.mapped_fields, r.total_rows, r.accepted, r.rejected,
-                                                r.skipped) for r in (invoices, costs)])).encode("utf-8")).hexdigest()[:32]
+        asked = files_key(invoices, costs, sources)
         choices: dict[int, tuple[str, str]] = {}
         answered = sum(1 for r in rows if st.session_state.get(f"match-{asked}-{r['row']}", jm.NOT_SURE) != jm.NOT_SURE)
         with st.expander(f"Which job was each cost for? {answered} of {len(rows)} answered", expanded=answered < len(rows)):
@@ -634,7 +689,8 @@ with main:
         st.caption(f"Imported sales lines are dated {report.invoice_dates[0]} to {report.invoice_dates[1]}; "
                    f"imported cost lines {report.cost_dates[0]} to {report.cost_dates[1]}. "
                    "Lines that couldn't be imported are listed with each file below, under Your files.")
-        st.caption("'Complete' means these files have the job's sales, labor and materials or outsourced work, every "
+        st.caption("'Complete' means these files have the job's sales, labor (or your answer that it had none) and "
+                   "materials or outsourced work, every "
                    "cost typed and nothing failed to import. MargenX can't tell whether the files cover every cost "
                    "of the job, so check that they span the whole job.")
         counts = {s: sum(1 for j in report.jobs if j.status == s) for s in jp.STATUS_ORDER}

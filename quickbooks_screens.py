@@ -53,6 +53,9 @@ class _State:
     changing: int | None = None  # the history entry being changed, if any
     turn: int = 0  # changes every time a question is saved, so a fresh question never starts with a choice made
     message: str = ""  # what happened to the last answer, shown once
+    # The open question the owner chose to answer from "What needs your attention" (Fix it): asked there, inside that
+    # item, and not at the top, so it is never on the page twice. Only which question shows where changes.
+    fixing: str | None = None
 
 
 def _state(report: qp.ProfitAndLossDetail, key: str) -> _State:
@@ -205,12 +208,17 @@ def question_screen(report: qp.ProfitAndLossDetail, cross_check=None, *, key: st
                          "questions shown now are about the files you uploaded.")
         st.info(_md(state.message))
         state.message = ""
+    if state.fixing is not None and (state.fixing not in open_keys or state.fixing in state.skipped
+                                     or state.changing is not None):
+        state.fixing = None  # answered, skipped, gone, or an earlier answer is being changed: back to the top
     if state.changing is not None:
         entry = state.history[state.changing]
         _ask(report, state, entry.question, cross_check, previous=entry.shown, in_use=in_use)
     else:
-        waiting = [q for q in listing.questions if _id(q) not in state.skipped]
-        if waiting:
+        waiting = [q for q in listing.questions if _id(q) not in state.skipped and _id(q) != state.fixing]
+        if not waiting and state.fixing is not None:
+            st.info("You're answering a question below, in \"What needs your attention\".")
+        elif waiting:
             # Progress counts what's answered too: answering can open new questions (jobs, entries), so the
             # total can grow, but the count never goes back to 1.
             done = len(in_use)
@@ -231,6 +239,33 @@ def question_screen(report: qp.ProfitAndLossDetail, cross_check=None, *, key: st
 
     _review(state, listing, in_use)
     return state.answers
+
+
+def question_id(question: qq.Question) -> str:
+    """The id the screen tracks a question by (see _id)."""
+    return _id(question)
+
+
+def fixing(report: qp.ProfitAndLossDetail, key: str) -> str | None:
+    """The question being answered from "What needs your attention", if any."""
+    return _state(report, key).fixing
+
+
+def fix(report: qp.ProfitAndLossDetail, key: str, question: qq.Question | None) -> None:
+    """Fix it: ask this open question inside its attention item instead of at the top (None closes it). Nothing is
+    answered or saved here."""
+    state = _state(report, key)
+    state.fixing = None if question is None else _id(question)
+    if question is not None:
+        state.skipped = [k for k in state.skipped if k != _id(question)]  # chosen now: no longer skipped
+
+
+def ask_here(report: qp.ProfitAndLossDetail, question: qq.Question, cross_check=None, *, key: str = "qbo") -> None:
+    """The question being fixed, asked where this is called (inside its attention item): the same widgets, the same
+    saving and the same checks as at the top (_ask, _save). Shown only while it is the one being fixed."""
+    state = _state(report, key)
+    if state.fixing == _id(question) and state.changing is None:
+        _ask(report, state, question, cross_check)
 
 
 def _ask(report: qp.ProfitAndLossDetail, state: _State, question: qq.Question, cross_check, *,

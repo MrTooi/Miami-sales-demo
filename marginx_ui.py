@@ -12,14 +12,17 @@ reasons) is HTML-escaped here before it reaches the page.
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
+from dataclasses import dataclass
 from html import escape
 from pathlib import Path
+from typing import Callable
 
 import streamlit as st
 
 from job_profit import CATEGORIES, CATEGORY_LABELS, ProfitReport
-from marginx_insights import Insight, Summary, money, percent, pricing
+from marginx_insights import Insight, Summary, _thin_biggest_customer, job_name, money, percent, pricing
 
 BRAND = "MargenX"  # the product name, in one place
 # Fits every kind of business MargenX is for: those that quote, do and bill work by the job.
@@ -151,6 +154,14 @@ details[open] .mx-wrong{background:var(--mx-amber-bg)}
 #mx-questions{scroll-margin-top:84px}
 .mx-break td .ts{display:block;font-size:.74rem;color:var(--mx-muted);font-weight:400}
 .mx-break .sub{font-weight:600;margin:10px 0 2px;font-size:.84rem;color:var(--mx-ink)}
+.mx-ans{display:block;font-size:.76rem;color:var(--mx-blue);margin-top:2px}
+/* "What needs your attention" in the app: Streamlit's own fold, with a button on the lines that have one. */
+.mx-attn-note{font-size:.84rem;color:var(--mx-muted);margin:-4px 0 4px}
+[class*="st-key-"][class*="-row-"]{border-top:1px solid var(--mx-line);padding-top:2px}
+[class*="st-key-"][class*="-row-"] .mx-item{border-top:0}[class*="st-key-"][class*="-row-"] .mx-item .t{font-weight:500}
+[class*="st-key-"][class*="-row-"] div.stButton>button,[class*="-done"] div.stButton>button{font-size:.82rem!important;padding:.2rem .7rem!important;min-height:0!important;white-space:nowrap}
+[class*="st-key-"][class*="-fixbox-"] h3{font-size:1.05rem!important;padding:.2rem 0!important}
+[class*="st-key-"][class*="-fixbox-"]{background:#F6FBF8;border:1px solid var(--mx-line);border-radius:12px;padding:12px 14px;margin:0 0 10px}
 @media(max-width:700px){.mx-title{font-size:1.6rem}.mx-metric{padding:12px 14px}.mx-metric .v{font-size:1.3rem}.mx-row{grid-template-columns:minmax(0,1.2fr) repeat(3,minmax(0,1fr));gap:8px;font-size:.88rem}
 /* A phone has no room for the status column, so "Needs a check" moves under the job name: never hidden. */
 .mx-job{grid-template-columns:12px minmax(0,1fr) 96px;row-gap:4px}.mx-job .tagc{grid-column:2;grid-row:2;flex-direction:row;align-items:center;flex-wrap:wrap}
@@ -452,6 +463,68 @@ def attention_card(rows: list[str], count: int, note: str, foot: str = "") -> st
             f'<div class="body">{"".join(rows)}{foot}</div></details>')
 
 
+@dataclass
+class AttentionRow:
+    """One line of "What needs your attention", for the app (the static demo page has no buttons).
+
+    news: business news ("J-105 lost $140"), with Got it: it moves the line into "Reviewed", for this session only,
+    and changes no figure. fix: a way to answer what's missing right inside the line (Fix it), as (open, toggle,
+    render): render draws the question when open; toggle opens or closes it."""
+    id: str
+    level: str  # "loss", "warn", "info" or "ok"
+    title: str
+    detail: str = ""
+    news: bool = False
+    fix: tuple[bool, Callable[[], None], Callable[[], None]] | None = None
+
+
+def row_id(text: str) -> str:
+    """A short, stable id for a line (widget keys), from its words."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _attention_item(row: AttentionRow) -> str:
+    icons = {"loss": "↓", "warn": "!", "info": "i", "ok": "✓"}
+    detail = f'<div class="d">{escape(row.detail)}</div>' if row.detail else ""
+    return (f'<div class="mx-item"><div class="mx-ico {"info" if row.level == "ok" else row.level}">'
+            f'{icons[row.level]}</div><div><div class="t">{escape(row.title)}</div>{detail}</div></div>')
+
+
+def attention_box(rows: list[AttentionRow], key: str, note: str, foot_html: str = "") -> None:
+    """"What needs your attention (N)" in the app, folded away, with a button on the lines that have one: Fix it for
+    missing information MargenX can ask about, Got it for business news. N counts the lines still open (a line marked
+    Got it, or a confirmation already given, isn't one). note is plain text; foot_html is HTML (already escaped)."""
+    reviewed: list[str] = st.session_state.setdefault(f"{key}-reviewed", [])
+    active = [r for r in rows if not (r.news and r.id in reviewed)]
+    done = [r for r in rows if r.news and r.id in reviewed]
+    count = sum(1 for r in active if r.level != "ok")
+    with st.expander(f"What needs your attention ({count})", key=f"{key}-attn"):
+        _html(f'<div class="mx-attn-note">{escape(note)}</div>')
+        for row in active:
+            with st.container(key=f"{key}-row-{row.id}"):
+                words, button = st.columns([5, 1.2], vertical_alignment="center")
+                with words:
+                    _html(_attention_item(row))
+                if row.news:
+                    button.button("Got it", key=f"{key}-got-{row.id}", on_click=reviewed.append, args=(row.id,),
+                                  help="Move it to Reviewed. No figure changes.")
+                elif row.fix:
+                    is_open, toggle, render = row.fix
+                    button.button("Close" if is_open else "Fix it", key=f"{key}-fix-{row.id}", on_click=toggle)
+                    if is_open:
+                        with st.container(key=f"{key}-fixbox-{row.id}"):
+                            render()
+        if foot_html:
+            _html(foot_html)
+        if done:
+            with st.expander(f"Reviewed ({len(done)})", key=f"{key}-done"):
+                for row in done:
+                    words, button = st.columns([5, 1.2], vertical_alignment="center")
+                    with words:
+                        _html(_attention_item(row))
+                    button.button("Show again", key=f"{key}-again-{row.id}", on_click=reviewed.remove, args=(row.id,))
+
+
 TOP = 5  # rows shown before "See more"
 
 
@@ -464,8 +537,32 @@ def top_rows(rows: list[str], noun: str) -> str:
             f'<span class="less">Show fewer {escape(noun)}</span></summary>{"".join(rows[TOP:])}</details>')
 
 
-def results(report: ProfitReport, summary: Summary, items: list[Insight], period: str) -> None:
-    """The results screen: headline, key numbers, what needs attention, customers and jobs."""
+def news_titles(report: ProfitReport) -> set[str]:
+    """The attention lines that are business news, not missing information: a Complete job's loss, a Complete job
+    that kept only a small share, and the biggest customer keeping a small share. Worked out with
+    marginx_insights' own functions, so the words match exactly."""
+    news = {f"{job_name(j)} lost {money(-j.contribution)}" for j in report.jobs
+            if j.status == "complete" and j.contribution is not None and j.contribution < 0}
+    news |= {f"{job_name(j)} kept only {percent(j.contribution, j.sales)}%" for j in report.jobs
+             if j.status == "complete" and j.contribution is not None and j.sales > 0}
+    thin = _thin_biggest_customer(report)
+    if thin:
+        news.add(thin.title)
+    return news
+
+
+@dataclass
+class ResultsActions:
+    """What the app adds to the results (the static demo page has none): a key for this session's choices, tied to
+    the exact files, and the Fix it questions by attention line (title -> (open, toggle, render))."""
+    key: str
+    fixes: dict[str, tuple[bool, Callable[[], None], Callable[[], None]]]
+
+
+def results(report: ProfitReport, summary: Summary, items: list[Insight], period: str,
+            actions: ResultsActions | None = None) -> None:
+    """The results screen: headline, key numbers, what needs attention, customers and jobs. With actions (the app),
+    "What needs your attention" has Fix it and Got it buttons; without (the static demo page), it is plain HTML."""
     _html(f'<div class="mx-kicker">{escape(period)}</div><div class="mx-title">Here\'s where your money was made</div>')
 
     after = _after_costs(summary)
@@ -481,14 +578,23 @@ def results(report: ProfitReport, summary: Summary, items: list[Insight], period
     _html(f'<div class="mx-grid">{"".join(cards)}</div>')
 
     icons = {"loss": "↓", "warn": "!", "info": "i"}
-    if items:
+    foot = ""
+    if items and summary.usual_margin is not None and any("usual" in i.detail for i in items):
+        foot = (f'<div class="mx-legend">Your usual margin ({percent(summary.usual_margin, 1)}%) is the share of sales '
+                "you kept across all your jobs with complete costs, added together.</div>")
+    if actions is not None:
+        news = news_titles(report)
+        rows = [AttentionRow(row_id(i.title), i.level, i.title, i.detail, news=i.title in news,
+                             fix=actions.fixes.get(i.title)) for i in items]
+        if not rows:
+            rows = [AttentionRow("nothing", "ok", "Nothing stands out",
+                                 "No job lost money and every figure is complete.")]
+        attention_box(rows, actions.key, "Fix it answers a question about a job; Got it moves a line to Reviewed. No "
+                      "figure changes when you mark a line reviewed.", foot)
+    elif items:
         rows = [f'<div class="mx-item"><div class="mx-ico {i.level}">{icons[i.level]}</div><div>'
                 f'<div class="t">{escape(i.title)}</div><div class="d">{escape(i.detail)}</div></div></div>'
                 for i in items]
-        foot = ""
-        if summary.usual_margin is not None and any("usual" in i.detail for i in items):
-            foot = (f'<div class="mx-legend">Your usual margin ({percent(summary.usual_margin, 1)}%) is the share of sales '
-                    "you kept across all your jobs with complete costs, added together.</div>")
         lead = escape(items[0].title) + (f" · and {len(items) - 1} more" if len(items) > 1 else "")
         _html(attention_card(rows, len(items), lead, foot))
     else:
@@ -673,6 +779,23 @@ def _customers(report: ProfitReport) -> None:
     _html(f'<div class="mx-card"><h3>Customers, by what they leave you</h3>{"".join(rows)}{legend}</div>')
 
 
+# "Did this job have labor?" (Fix it on a job with "No labor recorded."): only NO_LABOR_NONE clears that reason.
+NO_LABOR_NONE, NO_LABOR_MISSING, NO_LABOR_NOT_SURE = "none", "missing", "not sure"
+NO_LABOR_CHOICES = {
+    NO_LABOR_NONE: "No labor on this job (outsourced, or done by the owner unpaid)",
+    NO_LABOR_MISSING: "Yes, the labor is missing: fix it in QuickBooks/your files and load them again",
+    NO_LABOR_NOT_SURE: "Not sure: leave it as Needs a check",
+}
+NO_LABOR_FINAL = "Final based on your answer that this job had no labor"
+NO_LABOR_SAID = "You said this job had no labor"
+
+
+def owner_answer_note(job) -> str:
+    """Beside a job whose "No labor recorded." reason the owner's answer cleared: "Final based on your answer…" when
+    the job is Complete, otherwise just that the answer was given (other reasons still hold it)."""
+    return NO_LABOR_FINAL if job.status == "complete" else NO_LABOR_SAID
+
+
 # How to fix a job that needs a check, in the CSV flow: the files are all MargenX has.
 DEMO_FIX = ("To fix it, add what's missing to your sales or cost file and load the files again. If nothing is missing, "
             "you can leave it: MargenX just can't confirm it from these files.")
@@ -717,8 +840,13 @@ def _jobs(report: ProfitReport, summary: Summary) -> None:
         if wrong:
             why = (f'<div class="wrong"><b>What\'s wrong</b><div class="why">'
                    f'{escape(" ".join(j.reasons))}</div><div class="fix">{escape(DEMO_FIX)}</div></div>')
+        answer = ""
+        if j.no_labor_by_owner:
+            # The owner's "no labor on this job" answer: said beside the job, every time it counts.
+            answer = f'<span class="mx-ans">{escape(owner_answer_note(j))}</span>'
         rows.append(f'<details class="mx-d"><summary><div class="mx-job"><span class="mx-dot {dot}"></span>'
-                    f'<div class="w">{what}<span class="mx-chev">›</span> <small>· {who} · {escape(j.job_id)}</small></div>'
+                    f'<div class="w">{what}<span class="mx-chev">›</span> <small>· {who} · {escape(j.job_id)}</small>'
+                    f'{answer}</div>'
                     f'<div class="tagc"><span class="mx-tag {j.status}">{tag[j.status]}</span>{wrong}</div>'
                     f'<div class="a{neg}">{amount}{share_html}</div></div></summary>'
                     f'<div class="mx-break"><table>{"".join(lines)}</table>{why}{tip}</div></details>')

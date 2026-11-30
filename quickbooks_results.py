@@ -17,6 +17,11 @@ jobs with "What's wrong?" on each one that needs a check, and the details. Profi
 (the owner's choice, 2026-11-30); every figure that isn't final keeps its "Needs a check" chip and what's held right
 beside it, so the colour never stands in for the status. The tables above (cell(),
 company_rows(), group_rows()) stay in the details, word for word.
+
+In the app (questions_key given), "What needs your attention" has buttons (Alex, 2026-11-30): Got it on each loss
+(moved to "Reviewed" for this session; no figure changes), and Fix it on each reason an open question can clear,
+which asks that question right inside the line, with the questions screen's own widgets, saving and checks
+(quickbooks_screens.fix / ask_here); it is then not asked at the top, so it is never on the page twice.
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ import marginx_ui as ui
 import quickbooks_figures as qf
 import quickbooks_pnl as qp
 import quickbooks_questions as qq
+import quickbooks_screens as qscreens
 from marginx_insights import percent
 
 FINAL = "Complete"
@@ -219,6 +225,25 @@ def missing(figures: qf.Figures) -> list[str]:
     return out
 
 
+def missing_holds(figures: qf.Figures) -> list[tuple[str, list[qf.Hold]]]:
+    """missing(), each line with the holds behind it (to find the question that can clear it)."""
+    holds = list(_holds(figures))
+    out = []
+    for text in missing(figures):
+        out.append((text, []))
+    by_row: dict[tuple[str, int], list[qf.Hold]] = {}
+    for hold in holds:
+        if hold.row is not None:
+            by_row.setdefault((hold.report, hold.row), []).append(hold)
+    keys = sorted(by_row, key=lambda k: (k[0], k[1]))
+    # missing() lists the held lines first (sorted by report, then row), then the report-wide reasons.
+    for index, key in enumerate(keys):
+        out[index][1].extend(by_row[key])
+    for text, found in out[len(keys):]:
+        found.extend(h for h in holds if h.row is None and plain(h.reason) == text)
+    return out
+
+
 # -- The results screen, in MargenX's look (the demo's cards and rows), with this shop's own figures. ---------------
 # Every value from a file (company, customer and job names, reasons) is HTML-escaped here before it reaches the page,
 # and goes out through ui._html (one line, HTML only), never through Markdown.
@@ -286,31 +311,38 @@ def losing(figures: qf.Figures) -> tuple[str, dict, list, list]:
     return ("job" if jobs else "customer"), groups, lost, maybe
 
 
-def fix_for(hold: qf.Hold, questions: tuple) -> str:
-    """Where a hold can be cleared: HERE (an open question in MargenX's own questions can clear it), SECOND_REPORT (the
-    one-report rule: add the Sales by Customer Detail) or QUICKBOOKS (only a change in QuickBooks can). Nothing is
-    answered or cleared here: this only points the owner at the question that already exists."""
-    kinds = {q.kind for q in questions}
+def question_for(hold: qf.Hold, questions: tuple) -> qq.Question | None:
+    """The open question in MargenX's own questions that can clear this hold, if there is one. Read only: nothing is
+    answered or cleared here."""
+    def first(*kinds):
+        return next((q for q in questions if q.kind in kinds), None)
+
     if hold.kind == qf.COVERAGE_HOLD:
-        return HERE if qq.COVERAGE in kinds else QUICKBOOKS
+        return first(qq.COVERAGE)
     if hold.kind == qf.JOB_COSTS_HOLD:
-        return HERE if qq.JOB_COSTS in kinds else QUICKBOOKS
+        return first(qq.JOB_COSTS)
     if hold.kind == qf.NO_JOB_COSTS_HOLD:
         # Costs not sorted yet (an account's use, or a line's job) are counted once those questions are answered.
-        return HERE if kinds & {qq.ACCOUNT, qq.LINE, qq.JOBS} else QUICKBOOKS
+        return first(qq.JOBS, qq.ACCOUNT, qq.LINE)
     if hold.row is None:
-        if hold.reason == qf.NO_FILTER_YET:
-            return HERE if qq.NO_FILTER in kinds else QUICKBOOKS
-        if hold.reason == qf.ONE_REPORT:
-            return SECOND_REPORT
-        return QUICKBOOKS
+        return first(qq.NO_FILTER) if hold.reason == qf.NO_FILTER_YET else None
     if hold.report == "Profit and Loss Detail":
         for q in questions:
             if (q.kind == qq.LINE and q.row == hold.row) or (
                     q.kind == qq.ACCOUNT and any(entry[0] == hold.row for entry in q.entries)):
-                return HERE
-        if qq.JOBS in kinds:
-            return HERE  # whose line it is waits on the sub-customers question
+                return q
+        return first(qq.JOBS)  # whose line it is waits on the sub-customers question
+    return None
+
+
+def fix_for(hold: qf.Hold, questions: tuple) -> str:
+    """Where a hold can be cleared: HERE (an open question in MargenX's own questions can clear it), SECOND_REPORT (the
+    one-report rule: add the Sales by Customer Detail) or QUICKBOOKS (only a change in QuickBooks can). Nothing is
+    answered or cleared here: this only points the owner at the question that already exists."""
+    if question_for(hold, questions) is not None:
+        return HERE
+    if hold.row is None and hold.kind == "" and hold.reason == qf.ONE_REPORT:
+        return SECOND_REPORT
     return QUICKBOOKS
 
 
@@ -439,28 +471,70 @@ def _item(level: str, title: str, detail: str = "") -> str:
             f'<div class="t chk">{escape(title)}</div>{detail_html}</div></div>')
 
 
-def _attention(figures: qf.Figures) -> str:
-    """"What needs your attention (N)": the two confirmations, the Complete losses and every reason in What's missing.
-    N counts the losses and the reasons; a confirmation already given isn't something to do."""
-    reasons = missing(figures)
+def attention_rows(figures: qf.Figures, questions: tuple = ()) -> list[tuple[ui.AttentionRow, qq.Question | None]]:
+    """"What needs your attention": the confirmations (said once: a confirmation not given yet holds the figures, and
+    that hold's reason already says so), the Complete losses (business news) and every reason in What's missing, each
+    with the open question that can clear it, if any (question_for)."""
+    reasons = missing_holds(figures)
+    texts = [text for text, _ in reasons]
     held_kinds = {hold.kind for hold in _holds(figures)}
-    statuses = []
+    rows = []
     for line, done, kind in ((_coverage_line(figures), figures.coverage == qf.CONFIRMED, qf.COVERAGE_HOLD),
                              (_job_costs_line(figures), figures.job_costs == qf.JOB_COSTS_ON_JOBS, qf.JOB_COSTS_HOLD)):
-        # A confirmation not given yet holds the figures, and that hold's reason (below) already says so: each is
-        # said once. A line with nothing behind it in the list is still shown.
         if done:
-            statuses.append(_item("ok", line))
-        elif line not in reasons and kind not in held_kinds:
-            statuses.append(_item("warn", line))
+            rows.append((ui.AttentionRow(ui.row_id(line), "ok", line), None))
+        elif line not in texts and kind not in held_kinds:
+            rows.append((ui.AttentionRow(ui.row_id(line), "warn", line), None))
     unit, groups, lost, _ = losing(figures)
-    losses = [_item("loss", f"{_name(k)} lost {money(-groups[k]['profit_after_job_costs'].amount)} after job costs",
-                    f"Sales {money(groups[k]['sales'].amount)}, job costs {money(groups[k]['job_costs'].amount)}.")
-              for k in sorted(lost, key=lambda k: groups[k]["profit_after_job_costs"].amount)]
-    held = [_item("warn", reason) for reason in reasons]
-    count = len(losses) + len(held) + sum('"mx-ico warn"' in item for item in statuses)
-    note = escape(ATTENTION_NOTE) if held else escape(CHECKS_DONE)
-    return ui.attention_card([*statuses, *losses, *held], count, note)
+    for k in sorted(lost, key=lambda k: groups[k]["profit_after_job_costs"].amount):
+        title = f"{_name(k)} lost {money(-groups[k]['profit_after_job_costs'].amount)} after job costs"
+        rows.append((ui.AttentionRow(ui.row_id(title), "loss", title, f"Sales {money(groups[k]['sales'].amount)}, "
+                                     f"job costs {money(groups[k]['job_costs'].amount)}.", news=True), None))
+    for text, holds in reasons:
+        question = next((q for q in (question_for(h, questions) for h in holds) if q is not None), None)
+        rows.append((ui.AttentionRow(ui.row_id(text), "warn", text), question))
+    return rows
+
+
+def _attention_note(rows: list[ui.AttentionRow]) -> str:
+    """The words under the title: what the lines are for, or CHECKS_DONE when nothing is held."""
+    return ATTENTION_NOTE if any(r.level == "warn" for r in rows) else CHECKS_DONE
+
+
+def _attention(figures: qf.Figures) -> str:
+    """"What needs your attention (N)", as plain HTML (no buttons): N counts the losses and the reasons; a confirmation
+    already given isn't something to do."""
+    rows = attention_rows(figures)
+    items = [_item(r.level, r.title, r.detail) for r, _ in rows]
+    count = sum(1 for r, _ in rows if r.level != "ok")
+    return ui.attention_card(items, count, escape(_attention_note([r for r, _ in rows])))
+
+
+def _attention_box(report, figures: qf.Figures, questions: tuple, cross_check, key: str) -> None:
+    """"What needs your attention" in the app: Got it on each loss; Fix it on each reason an open question can clear,
+    which asks that very question inside the line (quickbooks_screens: the same widgets, saving and checks as at the
+    top, and never in both places at once). When the answer clears the hold, the line is gone on the next run."""
+    rows = []
+    fixing = qscreens.fixing(report, key)
+    clicked = f"attn-{key}-clicked"  # the line whose Fix it was pressed: the question opens under that one
+    pairs = attention_rows(figures, questions)
+    targets = [r.id for r, q in pairs if q is not None and qscreens.question_id(q) == fixing]
+    under = st.session_state.get(clicked) if st.session_state.get(clicked) in targets else next(iter(targets), None)
+    for row, question in pairs:
+        if question is not None:
+            is_open = row.id == under
+
+            def toggle(question=question, is_open=is_open, row_id=row.id):
+                st.session_state[clicked] = row_id
+                qscreens.fix(report, key, None if is_open else question)
+
+            def render(question=question):
+                qscreens.ask_here(report, question, cross_check, key=key)
+
+            # Two lines can wait on one question (two rows of one account): it opens once, under the line clicked.
+            row.fix = (is_open, toggle, render)
+        rows.append(row)
+    ui.attention_box(rows, f"attn-{key}-{qf.report_fingerprint(report)}", _attention_note(rows))
 
 
 def _customers(figures: qf.Figures, questions: tuple) -> str:
@@ -518,9 +592,11 @@ def _jobs(figures: qf.Figures, questions: tuple) -> str:
             f'· click a job to see how it adds up</span></h3>{"".join(rows)}</div>')
 
 
-def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | None = None, cross_check=None) -> None:
+def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | None = None, cross_check=None, *,
+                   questions_key: str | None = None) -> None:
     """The results, in layers, in MargenX's look: the headline, the key figures (each with its status beside it), what
-    needs attention (folded away), customers and jobs, and the details."""
+    needs attention (folded away), customers and jobs, and the details. With questions_key (the questions' screen on
+    the same page), "What needs your attention" has Fix it and Got it buttons."""
     figures = qf.figures(report, answers, cross_check=cross_check)
     # Which reasons the owner's own questions can clear: read only, nothing is answered here.
     questions = qq.open_questions(report, answers, cross_check).questions
@@ -534,7 +610,10 @@ def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
     for warning in figures.warnings:
         st.warning(_md(warning))
     ui._html(_metric_cards(figures))
-    ui._html(_attention(figures))
+    if questions_key is None:
+        ui._html(_attention(figures))
+    else:
+        _attention_box(report, figures, questions, cross_check, questions_key)
     st.caption(_md(qf.RELIANCE))
     st.caption(_md(qf.JOB_COSTS_RELIANCE))
     if figures.customers:
