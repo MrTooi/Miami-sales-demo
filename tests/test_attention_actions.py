@@ -278,7 +278,8 @@ class MoreJobsFixItTests(unittest.TestCase):
         # The panel stays open for the one left, under the line's new count.
         asked = [r.key.split("-", 3)[3] for r in at.radio if r.label == "Did this job have labor?"]
         self.assertEqual(["J-4"], asked)
-        self.assertTrue(any(b.label == "Close" and ui.row_id("1 more jobs need a check") in b.key for b in at.button))
+        self.assertTrue(any(b.label == "Close" and ui.row_id("1 more job needs a check") in b.key for b in at.button))
+        self.assertNotIn("1 more jobs need a check", html(at))  # the singular, said right
 
     def test_the_other_answers_keep_the_4th_job_on_needs_a_check(self):
         at = self.at

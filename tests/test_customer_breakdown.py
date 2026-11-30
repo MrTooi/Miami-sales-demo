@@ -155,7 +155,9 @@ class QuickBooksLinesTests(unittest.TestCase):
         self.assertNotIn("The lines behind these numbers", summary)
         # The breakdown first, then the lines in their own closed fold.
         self.assertLess(inside.index("Profit after job costs"), inside.index("The lines behind these numbers"))
-        self.assertIn('<details class="mx-lines"><summary>The lines behind these numbers (3)</summary>', inside)
+        self.assertIn('<details class="mx-lines"><summary><span class="lbl">The lines behind these numbers (3)</span>'
+                      '<span class="arw">›</span></summary>', inside)  # the arrow sits beside the label (a flex row)
+        self.assertIn("details.mx-lines>summary{display:flex;", ui._CSS)
         self.assertNotIn('<details class="mx-lines" open', inside)
         self.assertIn('<div class="m">Row 5 · 10/05/2026 · Expenses › Job Materials</div>', inside)
         self.assertIn('<span>Counted as job cost</span><b>$400.00</b>', inside)

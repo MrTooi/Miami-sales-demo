@@ -561,7 +561,9 @@ def lines_behind(figures: qf.Figures, lines: dict, customer: str, job: str | Non
         out.append(f'<div class="mx-line"><div class="m">{escape(" · ".join(where))}</div>'
                    f'<div class="v"><span>{chip}{escape(counted)}</span><b>{escape(money(r.amount))}</b></div>'
                    f'<div class="y">{escape(plain(r.reason))}</div></div>')
-    return (f'<details class="mx-lines"><summary>The lines behind these numbers ({len(found)})</summary>'
+    # The label and the arrow sit side by side (a flex row), so the arrow never drops to a line of its own on a phone.
+    return (f'<details class="mx-lines"><summary><span class="lbl">The lines behind these numbers ({len(found)})'
+            f'</span><span class="arw">›</span></summary>'
             f'{ui.top_rows(out, "lines", top=LINES_SHOWN, see_all=True)}</details>')
 
 

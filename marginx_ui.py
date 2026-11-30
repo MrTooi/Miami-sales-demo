@@ -159,7 +159,8 @@ details[open] .mx-wrong{background:var(--mx-amber-bg)}
 details.mx-lines{margin-top:12px;border:1px solid var(--mx-line);border-radius:10px;background:#fff}
 details.mx-lines>summary{list-style:none;cursor:pointer;padding:8px 12px;font-weight:600;font-size:.86rem;color:var(--mx-green-dark)}
 details.mx-lines>summary::-webkit-details-marker{display:none}
-details.mx-lines>summary::after{content:" ›";color:var(--mx-muted);display:inline-block}details.mx-lines[open]>summary::after{transform:rotate(90deg)}
+details.mx-lines>summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
+details.mx-lines>summary .arw{flex:0 0 auto;display:inline-block;color:var(--mx-muted);transition:transform .15s}details.mx-lines[open]>summary .arw{transform:rotate(90deg)}
 details.mx-lines .mx-more>summary{margin:6px 12px 10px}
 .mx-line{padding:8px 12px;border-top:1px solid var(--mx-line);font-size:.82rem}
 .mx-line .m{color:var(--mx-muted);font-size:.76rem}
@@ -179,7 +180,7 @@ details.mx-lines .mx-more>summary{margin:6px 12px 10px}
 .mx-job{grid-template-columns:12px minmax(0,1fr) 96px;row-gap:4px}.mx-job .tagc{grid-column:2;grid-row:2;flex-direction:row;align-items:center;flex-wrap:wrap}
 /* On a phone the explanation opens as a sheet along the bottom of the screen, full width, so it never runs off it. */
 .mx-tip{position:fixed;left:12px;right:12px;bottom:12px;top:auto;width:auto;max-width:none;z-index:1000}
-.mx-status{font-size:.9rem;padding:12px 14px}
+.mx-status{font-size:.9rem;padding:12px 14px}details.mx-lines>summary{font-size:.8rem;padding:8px 10px}
 /* A row's name gets a line of its own on a phone, so amounts with cents never break in the middle. */
 .mx-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:4px}.mx-row .n{grid-column:1/-1}.mx-row.head .n{display:none}
 .mx-row>div:not(.n){white-space:nowrap}

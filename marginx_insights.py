@@ -246,7 +246,8 @@ def attention(report: ProfitReport) -> list[Insight]:
         items.append(Insight("warn", f"{job_name(job)} needs a check",
                              f"{reason} Its {money(job.contribution)} may not be the full picture."))
     if len(to_check) > MAX_CHECK_ITEMS:
-        items.append(Insight("warn", f"{len(to_check) - MAX_CHECK_ITEMS} more jobs need a check",
+        more = len(to_check) - MAX_CHECK_ITEMS
+        items.append(Insight("warn", f"{more} more {'job needs' if more == 1 else 'jobs need'} a check",
                              "See the job list below for the reasons."))
     missing = [j for j in report.jobs if j.status == "unavailable"]
     if missing:

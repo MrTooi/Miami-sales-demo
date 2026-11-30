@@ -609,7 +609,7 @@ with main:
                               ).hexdigest()[:32]
 
 
-    MORE = ("more",)  # the "N more jobs need a check" line, open (never a job number: that's always a string)
+    MORE = ("more",)  # the "N more jobs need a check" line (or "1 more job needs a check"), open (never a job number: that's always a string)
 
 
     def labor_fixes(report: jp.ProfitReport, files: str, labor: dict, items: list) -> dict:
@@ -655,7 +655,7 @@ with main:
                    lambda job=job: ask(job))
             for title in own:
                 fixes[title] = fix
-        more = next((title for title in titles if re.fullmatch(r"\d+ more jobs need a check", title)), None)
+        more = next((title for title in titles if re.fullmatch(r"\d+ more (job needs|jobs need) a check", title)), None)
         if rest and more:
             def ask_each():
                 for job in rest:
