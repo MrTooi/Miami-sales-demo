@@ -4,6 +4,16 @@
 
 **Why:** today, margenx.org's **Log in** leads to `margenx.org/login`, a page that only says to email margenxtech@gmail.com. A shop that has been invited needs a real way in, with no password and no dead end. `docs/TRIAL_DEPLOYMENT.md`, section 10, lists this ("its Log in link set to the app's address with no password form") as needed before any shop is invited. The whole flow is in `docs/SHOP_ONBOARDING.md`.
 
+## The main way in (what this page is for)
+Alex's rule (2026-11-30) is that the shop gets one short approval note and then logs in from the website, every time. So this page is the centre of the trial:
+
+1. margenx.org → **Log in** (top menu) → this page.
+2. **Log in to MargenX** → `https://app.margenx.org/`, which shows Cloudflare's MargenX login page.
+3. The shop types the email we approved. Cloudflare emails them a one-time code.
+4. They type the code and they're in their own copy of MargenX. There's no password.
+
+Everything below serves that path: the button has to be there while a shop's trial is open, and the page must never leave anyone stuck.
+
 ## What stays the same
 - The **Log in** link in the site's top menu keeps pointing to `/login`.
 - The **Request a free trial** form and its Formspree set-up.
@@ -27,9 +37,9 @@ Replace the page's `<main>…</main>` with this. It uses only classes the page a
 
   <div class="card" id="login-open" hidden>
     <h1>Log in to MargenX</h1>
-    <p class="sub">For shops on a MargenX free trial. Use the email address we invited, and we’ll email you a one-time code. There’s no password.</p>
+    <p class="sub">For shops on a MargenX free trial. Use the email address we approved, and we’ll email you a one-time code. There’s no password.</p>
     <a class="btn" href="https://app.margenx.org/">Log in to MargenX</a>
-    <p class="alt">The code only goes to invited email addresses. Not invited yet? <a href="/#pilot">Request a free trial</a>.</p>
+    <p class="alt">The code only goes to approved email addresses. Not approved yet? <a href="/#pilot">Request a free trial</a>.</p>
     <p class="alt">Trouble? Email <a href="mailto:margenxtech@gmail.com">margenxtech@gmail.com</a>.</p>
   </div>
 
@@ -37,7 +47,7 @@ Replace the page's `<main>…</main>` with this. It uses only classes the page a
     <h1>MargenX app</h1>
     <p class="sub">The MargenX app is open to shops on a free 2-week trial, by invitation. When your trial starts, we email you a link to log in. There’s no password.</p>
     <a class="btn" href="/#pilot">Request a free trial</a>
-    <p class="alt">Already invited? Use the link in your invite email.</p>
+    <p class="alt">Already approved and no Log in button here yet? Go to <a href="https://app.margenx.org/">app.margenx.org</a>.</p>
     <p class="alt">Trouble? Email <a href="mailto:margenxtech@gmail.com">margenxtech@gmail.com</a>.</p>
   </div>
 </main>
@@ -50,14 +60,14 @@ Replace the page's `<main>…</main>` with this. It uses only classes the page a
 | Line | Why |
 |---|---|
 | "Log in to MargenX" button → `https://app.margenx.org/` | The one address of the shop whose trial is open (`docs/SHOP_ONBOARDING.md`, "One address, one shop at a time"). Exactly this address, with nothing after the last `/`. |
-| "Use the email address we invited, and we’ll email you a one-time code. There’s no password." | The one line on how login works. The code comes from Cloudflare, MargenX's login service. |
-| "The code only goes to invited email addresses. Not invited yet? Request a free trial." | Cloudflare sends no code to an address that isn't invited, and doesn't say why. Without this line, an uninvited visitor would wait for a code that never comes. |
-| "Already invited? Use the link in your invite email." (no-trial card) | Covers the few minutes between an invite and the switch, without a dead end. |
+| "Use the email address we approved, and we’ll email you a one-time code. There’s no password." | The one line on how login works. The code comes from Cloudflare, MargenX's login service. |
+| "The code only goes to approved email addresses. Not approved yet? Request a free trial." | Cloudflare sends no code to an address that isn't approved, and doesn't say why. Without this line, a visitor who isn't approved would wait for a code that never comes. |
+| "Already approved and no Log in button here yet? Go to app.margenx.org." (no-trial card) | If the switch lags behind an approval, the approved shop still gets in, with no dead end. Anyone else who follows it finds Cloudflare's login page, which sends no code to an address that isn't approved, or no page at all between trials. |
 | "Trouble? Email margenxtech@gmail.com" | On both cards, so there's always a person to reach. |
 | "There’s no password." on both | It answers the first question a shop asks, and the site never asks for login details (its Privacy Policy says so). |
 
 ## When to switch (from `docs/SHOP_ONBOARDING.md`)
-- **On:** when Alex says so, right after the shop's invite is added (step 5) and before the invite email goes out.
+- **On:** when Alex says so, right after the shop's email is added to the Access rule (step 5), and **before** the approval note goes out, because the note tells the shop to click Log in here.
 - **Off:** when Alex (or the stop card) says the trial has ended and its copy is stopped (step 8).
 - **Never** switch it on for a test or a demo. The operator-only test copy is for Alex only, who goes to the address directly.
 
