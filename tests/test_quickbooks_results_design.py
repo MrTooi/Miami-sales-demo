@@ -17,7 +17,6 @@ import unittest
 from decimal import Decimal as D
 from html import escape
 from pathlib import Path
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -262,7 +261,7 @@ class WhatsWrongTests(unittest.TestCase):
         self.assertEqual(qr.HERE, qr.fix_for(qf.Hold(None, None, qf.NO_FILTER_YET), (question(qq.NO_FILTER),)))
         self.assertEqual(qr.SECOND_REPORT, qr.fix_for(qf.Hold(None, None, qf.ONE_REPORT), ()))
         no_costs = qf.Hold(None, None, "no job costs", kind=qf.NO_JOB_COSTS_HOLD)
-        mine = {12: SimpleNamespace(name="A (fictional):Deck")}
+        mine = {12: ("A (fictional)", "Deck")}  # whose each line is (attribution()), by row
         own_line = question(qq.LINE, row=12)
         self.assertEqual(qr.HERE, qr.fix_for(no_costs, (own_line,), {no_costs: ("A (fictional)", None)}, mine))
         self.assertEqual(qr.ABOVE, qr.fix_for(no_costs, (account,)))  # whose it is unknown: never "fix this here"
@@ -284,7 +283,7 @@ class NoJobCostsQuestionTests(unittest.TestCase):
         hold = qf.Hold(None, None, "A (fictional): no job costs are counted for this customer...",
                        kind=qf.NO_JOB_COSTS_HOLD)
         who = {hold: ("A (fictional)", None)}
-        lines = {5: SimpleNamespace(name="B (fictional):Job 1"), 6: SimpleNamespace(name="Paper Co (fictional)")}
+        lines = {5: ("B (fictional)", "Job 1"), 6: (None, None)}  # row 6: a payee's line, nobody's
         others = (self.question(qq.LINE, row=5),
                   self.question(qq.ACCOUNT, entries=((5, "10/05/2026", "B-1", "B (fictional):Job 1", "100.00"),)))
         self.assertIsNone(qr.question_for(hold, others, who, lines))
@@ -293,13 +292,13 @@ class NoJobCostsQuestionTests(unittest.TestCase):
         panel = qr.wrong_html(figs, others, who, lines)
         self.assertNotIn(qr.FIX_HERE, panel)
         self.assertIn(escape(qr.FIX_ABOVE), panel)
-        # A vendor's line (no customer in its Name) isn't A's either.
+        # A payee's line (nobody's) isn't A's either.
         self.assertIsNone(qr.question_for(hold, (self.question(qq.LINE, row=6),), who, lines))
 
     def test_a_question_about_its_own_lines_does(self):
         hold = qf.Hold(None, None, "A (fictional) › Deck: no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
         who = {hold: ("A (fictional)", "Deck")}
-        lines = {5: SimpleNamespace(name="B (fictional):Deck"), 7: SimpleNamespace(name=" A (fictional) : Deck ")}
+        lines = {5: ("B (fictional)", "Deck"), 7: ("A (fictional)", "Deck")}
         line_q = self.question(qq.LINE, row=7)
         self.assertIs(line_q, qr.question_for(hold, (self.question(qq.LINE, row=5), line_q), who, lines))
         account = self.question(qq.ACCOUNT, entries=((7, "10/07/2026", "B-2", "A (fictional):Deck", "50.00"),))
@@ -312,8 +311,9 @@ class NoJobCostsQuestionTests(unittest.TestCase):
         hold = qf.Hold(None, None, "A (fictional): no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
         jobs = self.question(qq.JOBS)
         who = {hold: ("A (fictional)", None)}
-        self.assertIs(jobs, qr.question_for(hold, (jobs,), who, {2: SimpleNamespace(name="A (fictional):Deck")}))
-        self.assertIsNone(qr.question_for(hold, (jobs,), who, {2: SimpleNamespace(name="B (fictional):Deck")}))
+        self.assertIs(jobs, qr.question_for(hold, (jobs,), who, {2: ("A (fictional)", "Deck")}))
+        self.assertIsNone(qr.question_for(hold, (jobs,), who, {2: ("B (fictional)", "Deck")}))
+        self.assertIsNone(qr.question_for(hold, (jobs,), who, {2: ("A (fictional)", None)}))  # no job named
 
     def test_owners_say_whose_each_hold_is(self):
         job_hold = qf.Hold(None, None, "A › Deck: no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
@@ -324,6 +324,43 @@ class NoJobCostsQuestionTests(unittest.TestCase):
                        jobs={("A", "Deck"): group(done("1"), held_by(job_hold, "0"), done("1"))},
                        resolutions=(), warnings=())
         self.assertEqual({job_hold: ("A", "Deck"), own: ("B", None)}, qr.owners(f))
+
+
+class SameNamePayeeTests(unittest.TestCase):
+    """The round-2 review, warning 2: whose a line is comes from the domain (S5), not its raw Name. A Bill whose Name
+    is also a customer's is a payee's line: its account question is never offered as that customer's fix."""
+
+    def test_a_bill_named_like_a_customer_is_not_that_customers_line(self):
+        import quickbooks_fixtures as fx
+        import quickbooks_pnl as qp
+        L = fx.line
+        report = qp.read_profit_and_loss_detail("p.xlsx", fx.xlsx(fx.report_rows({
+            "Income": [("Design income", [L(2, "Invoice", "1001", "Acme (fictional)", D("1000"), None)])],
+            "Expenses": [("Supplies", [L(5, "Bill", "B-1", "Acme (fictional)", D("300"), None)])]})))
+        f = qf.figures(report)
+        bill = next(line for line in report.lines if line.transaction_type.strip() == "Bill")
+        whose = qr.attribution(f, report.lines)
+        self.assertEqual((None, None), whose[bill.row])  # a payee: nobody's line
+        questions = qq.open_questions(report, None).questions
+        account = next(q for q in questions if q.kind == qq.ACCOUNT)
+        self.assertIn(bill.row, [entry[0] for entry in account.entries])
+        hold = next(h for figs in f.customers.values() for fig in figs.values() for h in fig.holds
+                    if h.kind == qf.NO_JOB_COSTS_HOLD)
+        who = qr.owners(f)
+        self.assertEqual(("Acme (fictional)", None), who[hold])
+        self.assertIsNot(account, qr.question_for(hold, questions, who, whose))
+        self.assertNotEqual(qr.HERE, qr.fix_for(hold, questions, who, whose))
+
+    def test_a_job_line_is_its_jobs(self):
+        import quickbooks_fixtures as fx
+        import quickbooks_pnl as qp
+        L = fx.line
+        report = qp.read_profit_and_loss_detail("p.xlsx", fx.xlsx(fx.report_rows({
+            "Income": [("Design income", [L(2, "Invoice", "1001", "Acme (fictional):Deck", D("1000"), None)])],
+            "Expenses": [("Supplies", [L(5, "Bill", "B-1", "Acme (fictional):Deck", D("300"), None)])]})))
+        f = qf.figures(report)
+        bill = next(line for line in report.lines if line.transaction_type.strip() == "Bill")
+        self.assertEqual(("Acme (fictional)", "Deck"), qr.attribution(f, report.lines)[bill.row])
 
 
 def held_by(hold, amount):

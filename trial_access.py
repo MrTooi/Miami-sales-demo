@@ -768,9 +768,11 @@ class TypeOnly(logging.Filter):
 # loading skeleton doesn't count), 8 seconds have passed since the page loaded, and the server still answers (so a
 # dropped Wi-Fi never reads as "another tab"). A slow first load never shows it (its connection opens, or simply
 # hasn't closed yet), and it goes away as soon as a connection opens or the app's content appears. A tab that is
-# restarting never shows it: one whose own live connection has opened before in this tab session (a sessionStorage
-# flag, which survives a reload of the same tab and nothing else), or a page loaded with "?ended=1" (the reload
-# after End session).
+# restarting doesn't show it: a page loaded with "?ended=1" (the reload after End session), or, for its first 30
+# seconds, a page whose own tab's live connection had opened before it was reloaded. That is told by a fixed
+# window.name ("mx-tab-connected"), which a reload of the same tab keeps but a tab opened from another page doesn't
+# get (unlike sessionStorage, which such a tab can copy from its opener: the PR #154 round-2 review, warning 3). The
+# 30 seconds bound it, so nothing old can keep the explanation away for good.
 # Worded so it is honest in every case the script can't tell apart (a refused second tab, or a first load whose
 # connection is very slow): "may" (the PR #154 review, warning 1).
 SECOND_TAB_MESSAGE = ("MargenX may already be open in another tab. If it is, close this tab and use the other one, or "
@@ -778,12 +780,12 @@ SECOND_TAB_MESSAGE = ("MargenX may already be open in another tab. If it is, clo
 SECOND_TAB_SCRIPT = (
     "<script>(function(){if(window.__mxTabs)return;window.__mxTabs=1;"
     "var W=window.WebSocket,opened=false,failed=0,start=Date.now(),box=null,asking=false,was=false;"
-    # This tab is restarting (after End session or a reload), not a second tab: never shown (PR #154, finding 4).
+    # This tab is restarting (after End session, or a reload of a tab that was connected): not a second tab.
     "var restarting=/(^|[?&])ended=1(&|$)/.test(window.location.search);"
-    "try{was=window.sessionStorage.getItem('mx-tab-connected')==='1';}catch(e){}"
+    "try{was=(window.name==='mx-tab-connected');}catch(e){}"
     "if(W){var X=function(u,p){var s=(p===undefined)?new W(u):new W(u,p),ok=false;"
     "s.addEventListener('open',function(){ok=true;opened=true;hide();"
-    "try{window.sessionStorage.setItem('mx-tab-connected','1');}catch(e){}});"
+    "try{window.name='mx-tab-connected';}catch(e){}});"
     "s.addEventListener('close',function(){if(!ok){failed++;}});return s;};"
     "X.prototype=W.prototype;X.CONNECTING=0;X.OPEN=1;X.CLOSING=2;X.CLOSED=3;window.WebSocket=X;}"
     "function content(){var c=document.querySelectorAll('[data-testid=\"stElementContainer\"]');"
@@ -798,7 +800,7 @@ SECOND_TAB_SCRIPT = (
     "box-shadow:0 8px 30px rgba(14,36,27,.15);text-align:center';"
     "box.textContent='" + SECOND_TAB_MESSAGE + "';document.body.appendChild(box);}"
     "setInterval(function(){if(opened||content()){hide();return;}"
-    "if(restarting||was||Date.now()-start<8000||failed<2||asking)return;asking=true;"
+    "if(restarting||(was&&Date.now()-start<30000)||Date.now()-start<8000||failed<2||asking)return;asking=true;"
     "fetch('/_stcore/health',{cache:'no-store',credentials:'same-origin',redirect:'manual'})"
     ".then(function(r){asking=false;if(r.ok&&!opened&&!content()){show();}else{hide();}})"
     ".catch(function(){asking=false;hide();});},1000);})();</script>"

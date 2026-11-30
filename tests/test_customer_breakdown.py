@@ -142,7 +142,9 @@ class QuickBooksLinesTests(unittest.TestCase):
                           job_costs=qf.JOB_COSTS_ON_JOBS)
 
     def lines(self, rows):
-        return {row: SimpleNamespace(date="10/05/2026", account_path=("Expenses", "Job Materials")) for row in rows}
+        # A report line as the reader gives it (only what the results read: no Name, so nobody's by S5).
+        return {row: SimpleNamespace(row=row, date="10/05/2026", account_path=("Expenses", "Job Materials"), name="",
+                                     transaction_type="Bill", section="Expenses") for row in rows}
 
     def test_the_lines_are_a_closed_fold_inside_the_open_customer(self):
         resolutions = [qf.Resolution(2, D("1000"), qf.REVENUE, self.X, None, "Row 2 is a sale."),

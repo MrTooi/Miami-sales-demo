@@ -217,6 +217,12 @@ def question_screen(report: qp.ProfitAndLossDetail, cross_check=None, *, key: st
         state.fixing = None  # answered, skipped, gone, or an earlier answer is being changed: back to the top
         state.fix_unskipped = False
         state.fix_top = False
+    fixing_question = next((q for q in listing.questions if _id(q) == state.fixing), None)
+    if (fixing_question is not None and fixing_question.kind == qq.JOB_COSTS
+            and any(q.kind != qq.JOB_COSTS for q in listing.questions)):
+        # J1 is asked last: when an earlier question opens again (a report replaced, an answer changed), it goes back
+        # to its own place at the end, never ahead of it (the PR #154 round-2 review, warning 1).
+        _close_fix(state)
     if state.changing is not None:
         entry = state.history[state.changing]
         _ask(report, state, entry.question, cross_check, previous=entry.shown, in_use=in_use)
@@ -259,14 +265,20 @@ def fixing(report: qp.ProfitAndLossDetail, key: str) -> str | None:
     return _state(report, key).fixing
 
 
-def fix(report: qp.ProfitAndLossDetail, key: str, question: qq.Question | None) -> None:
-    """Fix it: ask this open question inside its attention item instead of at the top (None closes it). Nothing is
-    answered or saved here."""
-    state = _state(report, key)
+def _close_fix(state: _State) -> None:
+    """The question being fixed goes back to its place in the flow; one that was skipped before is skipped again."""
     if state.fixing is not None and state.fix_unskipped and state.fixing not in state.skipped:
         state.skipped.append(state.fixing)  # closed without an answer: skipped again, as it was (PR #154, finding 3)
     state.fix_unskipped = False
     state.fix_top = False
+    state.fixing = None
+
+
+def fix(report: qp.ProfitAndLossDetail, key: str, question: qq.Question | None) -> None:
+    """Fix it: ask this open question inside its attention item instead of at the top (None closes it). Nothing is
+    answered or saved here."""
+    state = _state(report, key)
+    _close_fix(state)
     state.fixing = None if question is None else _id(question)
     if question is not None and _id(question) in state.skipped:
         # Asked now, so it can be answered here; it is skipped again if this is closed without an answer.

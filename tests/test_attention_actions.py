@@ -461,5 +461,61 @@ class FixItReviewTests(unittest.TestCase):
             self.assertEqual((qscreens.question_id(other), [qid]), (state.fixing, state.skipped))
 
 
+
+def j1_page():
+    """The made-up full export with its Sales by Customer Detail; session_state["sales saved"] picks which export of
+    that report (another export is another pair of reports: the no-filter question opens again)."""
+    import sys
+    from pathlib import Path
+    import streamlit as st
+    for folder in (Path.cwd(), Path.cwd() / "tests"):
+        sys.path.insert(0, str(folder))
+    import quickbooks_crosscheck as qc
+    import quickbooks_results as qresults
+    import quickbooks_screens as qscreens
+    import test_quickbooks_coverage as t
+    report = t.full_export()
+    check = qc.cross_check(report, t.sales_report(saved_at=st.session_state.get("sales saved", "2026-10-26T19:04:00Z")))
+    answers = qscreens.question_screen(report, check, key="j1")
+    qresults.results_screen(report, answers, check, questions_key="j1")
+
+
+class JobCostsStaysLastTests(unittest.TestCase):
+    """The round-2 review, warning 1: J1 opened through Fix it goes back to its place at the end as soon as an
+    earlier question opens again (here: the Sales by Customer Detail replaced, so the no-filter question reopens)."""
+
+    def test_replacing_the_second_report_puts_j1_back_last(self):
+        import test_quickbooks_coverage as tc
+        import test_quickbooks_upload as up
+        at = AppTest.from_function(j1_page, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, at.exception)
+        for _ in range(8):  # every question but J1
+            title = at.subheader[0].value if at.subheader else ""
+            if title == tc.JOB_COSTS_TITLE:
+                break
+            radio = next(r for r in at.radio if r.label == "Your answer")
+            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+                     up.NO_FILTER: "Yes, both have no filter", tc.COVERAGE_TITLE: "Yes, I checked"}.get(title)
+            radio.set_value(label or next(o for o in radio.options if o.startswith("Job costs"))).run()
+            next(b for b in at.button if b.label == "Save answer").click().run()
+            self.assertFalse(at.exception, at.exception)
+        self.assertEqual(tc.JOB_COSTS_TITLE, at.subheader[0].value)  # only J1 is left
+        fix = [b for b in at.button if b.label == "Fix it"]
+        self.assertTrue(fix)  # now it can be opened from its line
+        fix[0].click().run()
+        self.assertTrue(any("job-costs" in r.key for r in at.radio if r.label == "Your answer"))
+        self.assertTrue(any(b.label == "Close" for b in at.button))
+        at.session_state["sales saved"] = "2026-11-17T09:00:00Z"  # the second report replaced
+        at.run()
+        self.assertFalse(at.exception, at.exception)
+        keys = [r.key for r in at.radio if r.label == "Your answer"]
+        self.assertTrue(keys and "no-filter" in keys[0], keys)  # the reopened question first, at the top
+        self.assertFalse([k for k in keys if "job-costs" in k], keys)  # J1 is nowhere ahead of it
+        self.assertEqual([], [b for b in at.button if b.label == "Close"])
+        # And it can't be saved before no-filter: no Save answer for it exists on the page.
+        self.assertFalse([b for b in at.button if b.label == "Save answer" and "job-costs" in (b.key or "")])
+
+
 if __name__ == "__main__":
     unittest.main()

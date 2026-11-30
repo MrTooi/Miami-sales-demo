@@ -125,12 +125,14 @@ class SecondTabScriptTests(unittest.TestCase):
         # it's "another tab", whatever its connections do while the copy restarts.
         script = ta.SECOND_TAB_SCRIPT
         self.assertIn("var restarting=/(^|[?&])ended=1(&|$)/.test(window.location.search);", script)
-        self.assertIn("try{was=window.sessionStorage.getItem('mx-tab-connected')==='1';}catch(e){}", script)
-        self.assertIn("try{window.sessionStorage.setItem('mx-tab-connected','1');}catch(e){}", script)
-        # Both stop the message before anything else is checked, so it can't show.
-        self.assertIn("if(restarting||was||Date.now()-start<8000||failed<2||asking)return;", script)
+        self.assertIn("try{was=(window.name==='mx-tab-connected');}catch(e){}", script)
+        self.assertIn("try{window.name='mx-tab-connected';}catch(e){}", script)
+        self.assertNotIn("sessionStorage", script)  # a tab opened from another page can copy it (round 2, warning 3)
+        # Both stop the message before anything else is checked; the reload one for 30 seconds only.
+        self.assertIn("if(restarting||(was&&Date.now()-start<30000)||Date.now()-start<8000||failed<2||asking)return;",
+                      script)
         self.assertEqual(1, script.count("show();"))  # the one place it can be shown is behind that check
-        self.assertLess(script.index("if(restarting||was||"), script.index("show();"))
+        self.assertLess(script.index("if(restarting||(was&&"), script.index("show();"))
         # The flag is per tab and holds no data: a fixed key and a fixed value.
         self.assertEqual(2, script.count("'mx-tab-connected'"))
 
@@ -159,6 +161,7 @@ async function play(code, c) {
     fire(kind) { (this.handlers[kind] || []).forEach(fn => fn()); }
   }
   const window = {
+    name: c.name || "",
     WebSocket: FakeSocket,
     location: {search: c.search || ""},
     sessionStorage: {getItem(k) { return k in store ? store[k] : null; }, setItem(k, v) { store[k] = String(v); }},
@@ -192,7 +195,9 @@ async function main(code) {
     slowAfterTwoFailures: {seconds: 10, events: [...refused, [5, "new"]]},
     offline: {seconds: 12, events: refused, offline: true},
     ended: {seconds: 12, events: refused, search: "?ended=1"},
-    flag: {seconds: 12, events: refused, flag: true},
+    reload: {seconds: 12, events: refused, name: "mx-tab-connected"},
+    longReload: {seconds: 34, events: refused, name: "mx-tab-connected"},
+    openedFromAnotherPage: {seconds: 12, events: refused, flag: true},
     content: {seconds: 12, events: refused, content: true},
     oneFailure: {seconds: 12, events: [[1, "new"], [1, "close"], [3, "new"]]},
   };
@@ -235,8 +240,16 @@ class ScriptBehaviourTests(unittest.TestCase):
         self.assertIn("If not, wait a moment or reload this page.", self.seen["slowAfterTwoFailures"][-1])
 
     def test_offline_restarting_or_connected_tabs_never_show_it(self):
-        for case in ("offline", "ended", "flag", "content"):
+        for case in ("offline", "ended", "reload", "content"):
             self.assertEqual([], self.shown_at(case), case)
+
+    def test_a_tab_opened_from_another_page_still_gets_the_explanation(self):
+        # It may copy the opener's sessionStorage (the old flag), but not its window.name: the round-2 review,
+        # warning 3.
+        self.assertEqual(list(range(8, 13)), self.shown_at("openedFromAnotherPage"))
+
+    def test_the_reload_guard_only_lasts_30_seconds(self):
+        self.assertEqual(list(range(30, 35)), self.shown_at("longReload"))
 
 
 DRIVER = textwrap.dedent(r'''
