@@ -767,14 +767,21 @@ class TypeOnly(logging.Filter):
 # opened in this tab, at least two have closed without opening, no app content is on the page (Streamlit's grey
 # loading skeleton doesn't count), 8 seconds have passed since the page loaded, and the server still answers (so a
 # dropped Wi-Fi never reads as "another tab"). A slow first load never shows it (its connection opens, or simply
-# hasn't closed yet), and it goes away as soon as a connection opens or the app's content appears.
+# hasn't closed yet), and it goes away as soon as a connection opens or the app's content appears. A tab that is
+# restarting never shows it: one whose own live connection has opened before in this tab session (a sessionStorage
+# flag, which survives a reload of the same tab and nothing else), or a page loaded with "?ended=1" (the reload
+# after End session).
 SECOND_TAB_MESSAGE = ("MargenX is already open in another tab. Close this tab and use the other one, or press End "
                       "session there to start fresh.")
 SECOND_TAB_SCRIPT = (
     "<script>(function(){if(window.__mxTabs)return;window.__mxTabs=1;"
-    "var W=window.WebSocket,opened=false,failed=0,start=Date.now(),box=null,asking=false;"
+    "var W=window.WebSocket,opened=false,failed=0,start=Date.now(),box=null,asking=false,was=false;"
+    # This tab is restarting (after End session or a reload), not a second tab: never shown (PR #154, finding 4).
+    "var restarting=/(^|[?&])ended=1(&|$)/.test(window.location.search);"
+    "try{was=window.sessionStorage.getItem('mx-tab-connected')==='1';}catch(e){}"
     "if(W){var X=function(u,p){var s=(p===undefined)?new W(u):new W(u,p),ok=false;"
-    "s.addEventListener('open',function(){ok=true;opened=true;hide();});"
+    "s.addEventListener('open',function(){ok=true;opened=true;hide();"
+    "try{window.sessionStorage.setItem('mx-tab-connected','1');}catch(e){}});"
     "s.addEventListener('close',function(){if(!ok){failed++;}});return s;};"
     "X.prototype=W.prototype;X.CONNECTING=0;X.OPEN=1;X.CLOSING=2;X.CLOSED=3;window.WebSocket=X;}"
     "function content(){var c=document.querySelectorAll('[data-testid=\"stElementContainer\"]');"
@@ -789,7 +796,7 @@ SECOND_TAB_SCRIPT = (
     "box-shadow:0 8px 30px rgba(14,36,27,.15);text-align:center';"
     "box.textContent='" + SECOND_TAB_MESSAGE + "';document.body.appendChild(box);}"
     "setInterval(function(){if(opened||content()){hide();return;}"
-    "if(Date.now()-start<8000||failed<2||asking)return;asking=true;"
+    "if(restarting||was||Date.now()-start<8000||failed<2||asking)return;asking=true;"
     "fetch('/_stcore/health',{cache:'no-store',credentials:'same-origin',redirect:'manual'})"
     ".then(function(r){asking=false;if(r.ok&&!opened&&!content()){show();}else{hide();}})"
     ".catch(function(){asking=false;hide();});},1000);})();</script>"

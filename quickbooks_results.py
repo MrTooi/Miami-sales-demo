@@ -253,7 +253,9 @@ FIX_HERE = "You can fix this here:"
 FIX_QUICKBOOKS = "Fix it in QuickBooks and export the report again."
 FIX_SECOND_REPORT = ("Add the Sales by Customer Detail for the same dates, next to your Profit and Loss Detail, so "
                      "MargenX can check the sales.")
-HERE, QUICKBOOKS, SECOND_REPORT = "here", "quickbooks", "second report"
+FIX_ABOVE = ("Answering the questions above about your costs may fix this. If it doesn't, fix it in QuickBooks and "
+             "export the report again.")
+HERE, ABOVE, QUICKBOOKS, SECOND_REPORT = "here", "above", "quickbooks", "second report"
 ATTENTION_NOTE = ("Each figure marked \"Needs a check\" waits on one of these. Answer the questions, or fix the report "
                   "in QuickBooks and export it again.")
 
@@ -311,9 +313,39 @@ def losing(figures: qf.Figures) -> tuple[str, dict, list, list]:
     return ("job" if jobs else "customer"), groups, lost, maybe
 
 
-def question_for(hold: qf.Hold, questions: tuple) -> qq.Question | None:
+def owners(figures: qf.Figures) -> dict:
+    """Whose each "no job costs" hold is: (customer, job) for a job's, (customer, None) for a customer's own."""
+    found: dict = {}
+    for key, figs in figures.jobs.items():
+        for figure in figs.values():
+            for hold in figure.holds:
+                if hold.kind == qf.NO_JOB_COSTS_HOLD:
+                    found.setdefault(hold, key)
+    for customer, figs in figures.customers.items():
+        for figure in figs.values():
+            for hold in figure.holds:
+                if hold.kind == qf.NO_JOB_COSTS_HOLD:
+                    found.setdefault(hold, (customer, None))
+    return found
+
+
+def _belongs(name: str, customer: str, job: str | None) -> bool:
+    """A line's Name is this customer's (or this job's), as QuickBooks writes it ("Customer:Job" or "Customer")."""
+    name = name.strip()
+    if name.count(":") == 1:
+        named_customer, named_job = (part.strip() for part in name.split(":"))
+        return named_customer == customer and (job is None or named_job == job)
+    return job is None and name == customer
+
+
+def question_for(hold: qf.Hold, questions: tuple, who: dict | None = None,
+                 lines: dict | None = None) -> qq.Question | None:
     """The open question in MargenX's own questions that can clear this hold, if there is one. Read only: nothing is
-    answered or cleared here."""
+    answered or cleared here.
+
+    For a customer's or job's "no job costs" hold, only a question about that customer's (or job's) own lines can:
+    a line question or an account question with one of its lines, or the sub-customers question when its lines name
+    jobs. who (owners()) says whose the hold is and lines (by row) what each line names; without them, none."""
     def first(*kinds):
         return next((q for q in questions if q.kind in kinds), None)
 
@@ -322,8 +354,19 @@ def question_for(hold: qf.Hold, questions: tuple) -> qq.Question | None:
     if hold.kind == qf.JOB_COSTS_HOLD:
         return first(qq.JOB_COSTS)
     if hold.kind == qf.NO_JOB_COSTS_HOLD:
-        # Costs not sorted yet (an account's use, or a line's job) are counted once those questions are answered.
-        return first(qq.JOBS, qq.ACCOUNT, qq.LINE)
+        if not who or hold not in who or not lines:
+            return None
+        customer, job = who[hold]
+        for q in questions:
+            if q.kind == qq.LINE and q.row in lines and _belongs(lines[q.row].name, customer, job):
+                return q
+            if q.kind == qq.ACCOUNT and any(_belongs(entry[3], customer, job) for entry in q.entries):
+                return q
+        jobs = first(qq.JOBS)
+        if jobs is not None and any(line.name.strip().count(":") == 1
+                                    and line.name.split(":")[0].strip() == customer for line in lines.values()):
+            return jobs  # whether its lines are jobs waits on the sub-customers question
+        return None
     if hold.row is None:
         return first(qq.NO_FILTER) if hold.reason == qf.NO_FILTER_YET else None
     if hold.report == "Profit and Loss Detail":
@@ -335,22 +378,26 @@ def question_for(hold: qf.Hold, questions: tuple) -> qq.Question | None:
     return None
 
 
-def fix_for(hold: qf.Hold, questions: tuple) -> str:
-    """Where a hold can be cleared: HERE (an open question in MargenX's own questions can clear it), SECOND_REPORT (the
-    one-report rule: add the Sales by Customer Detail) or QUICKBOOKS (only a change in QuickBooks can). Nothing is
+def fix_for(hold: qf.Hold, questions: tuple, who: dict | None = None, lines: dict | None = None) -> str:
+    """Where a hold can be cleared: HERE (an open question in MargenX's own questions can clear it), ABOVE (a "no job
+    costs" hold no question is known to clear, while cost questions are still open: answering them may), SECOND_REPORT
+    (the one-report rule: add the Sales by Customer Detail) or QUICKBOOKS (only a change in QuickBooks can). Nothing is
     answered or cleared here: this only points the owner at the question that already exists."""
-    if question_for(hold, questions) is not None:
+    if question_for(hold, questions, who, lines) is not None:
         return HERE
+    if hold.kind == qf.NO_JOB_COSTS_HOLD and any(q.kind in (qq.JOBS, qq.ACCOUNT, qq.LINE) for q in questions):
+        return ABOVE
     if hold.row is None and hold.kind == "" and hold.reason == qf.ONE_REPORT:
         return SECOND_REPORT
     return QUICKBOOKS
 
 
-def own_reasons(figs: dict, questions: tuple = ()) -> list[tuple[str, str]]:
+def own_reasons(figs: dict, questions: tuple = (), who: dict | None = None,
+                lines: dict | None = None) -> list[tuple[str, str]]:
     """One job's (or customer's) own reasons, from the holds on its own figures: each in plain words, once, with the
     held amount in front as "What's missing" shows it, lines first, then what applies to the whole report; each with
     where it can be fixed (fix_for)."""
-    lines: dict[str, str] = {}
+    found: dict[str, str] = {}
     report_wide: dict[str, str] = {}
     for key in ("sales", "job_costs", "profit_after_job_costs"):
         for hold in figs[key].holds:
@@ -360,20 +407,21 @@ def own_reasons(figs: dict, questions: tuple = ()) -> list[tuple[str, str]]:
                 text = text.replace(f" ({shown})", "")
                 prefix = "" if hold.report == "Profit and Loss Detail" else f"{hold.report}: "
                 text = f"{shown} held · {prefix}{text}"
-                lines.setdefault(text, fix_for(hold, questions))
+                found.setdefault(text, fix_for(hold, questions, who, lines))
             else:
-                report_wide.setdefault(text, fix_for(hold, questions))
-    return [*lines.items(), *report_wide.items()]
+                report_wide.setdefault(text, fix_for(hold, questions, who, lines))
+    return [*found.items(), *report_wide.items()]
 
 
-def wrong_html(figs: dict, questions: tuple = ()) -> str:
+def wrong_html(figs: dict, questions: tuple = (), who: dict | None = None, lines: dict | None = None) -> str:
     """The "What's wrong?" panel: this job's (or customer's) own reasons, then how to fix each kind."""
-    reasons = own_reasons(figs, questions)
+    reasons = own_reasons(figs, questions, who, lines)
     if not reasons:
         return ""
     groups = [(HERE, f'<b class="fixh">{FIX_HERE}</b> answer the questions about it above, in MargenX. '
                      f'<a href="#{QUESTIONS_ANCHOR}">Go to the questions ↑</a>'),
-              (SECOND_REPORT, escape(FIX_SECOND_REPORT)), (QUICKBOOKS, escape(FIX_QUICKBOOKS))]
+              (ABOVE, escape(FIX_ABOVE)), (SECOND_REPORT, escape(FIX_SECOND_REPORT)),
+              (QUICKBOOKS, escape(FIX_QUICKBOOKS))]
     out = []
     for where, how in groups:
         mine = [text for text, fix in reasons if fix == where]
@@ -473,11 +521,13 @@ def _item(level: str, title: str, detail: str = "") -> str:
             f'<div class="t chk">{escape(title)}</div>{detail_html}</div></div>')
 
 
-def attention_rows(figures: qf.Figures, questions: tuple = ()) -> list[tuple[ui.AttentionRow, qq.Question | None]]:
+def attention_rows(figures: qf.Figures, questions: tuple = (),
+                   lines: dict | None = None) -> list[tuple[ui.AttentionRow, qq.Question | None]]:
     """"What needs your attention": the confirmations (said once: a confirmation not given yet holds the figures, and
     that hold's reason already says so), the Complete losses (business news) and every reason in What's missing, each
     with the open question that can clear it, if any (question_for)."""
     reasons = missing_holds(figures)
+    who = owners(figures)
     texts = [text for text, _ in reasons]
     held_kinds = {hold.kind for hold in _holds(figures)}
     rows = []
@@ -493,7 +543,7 @@ def attention_rows(figures: qf.Figures, questions: tuple = ()) -> list[tuple[ui.
         rows.append((ui.AttentionRow(ui.row_id(title), "loss", title, f"Sales {money(groups[k]['sales'].amount)}, "
                                      f"job costs {money(groups[k]['job_costs'].amount)}.", news=True), None))
     for text, holds in reasons:
-        question = next((q for q in (question_for(h, questions) for h in holds) if q is not None), None)
+        question = next((q for q in (question_for(h, questions, who, lines) for h in holds) if q is not None), None)
         rows.append((ui.AttentionRow(ui.row_id(text), "warn", text), question))
     return rows
 
@@ -517,10 +567,15 @@ def _attention_box(report, figures: qf.Figures, questions: tuple, cross_check, k
     which asks that very question inside the line (quickbooks_screens: the same widgets, saving and checks as at the
     top, and never in both places at once). When the answer clears the hold, the line is gone on the next run."""
     rows = []
-    fixing = qscreens.fixing(report, key)
+    fixing = qscreens.fixing_in_a_line(report, key)
     clicked = f"attn-{key}-clicked"  # the line whose Fix it was pressed: the question opens under that one
-    pairs = attention_rows(figures, questions)
+    pairs = attention_rows(figures, questions, {line.row: line for line in report.lines})
     targets = [r.id for r, q in pairs if q is not None and qscreens.question_id(q) == fixing]
+    if fixing is not None and not targets:
+        # Another answer cleared the line this question was opened from, but the question is still open: it is asked
+        # at the top at once, first, so an open question is never hidden (the PR #154 review, finding 1).
+        qscreens.back_to_top(report, key)
+        st.rerun()
     under = st.session_state.get(clicked) if st.session_state.get(clicked) in targets else next(iter(targets), None)
     for row, question in pairs:
         if question is not None:
@@ -572,6 +627,7 @@ def lines_behind(figures: qf.Figures, lines: dict, customer: str, job: str | Non
 def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None,
                target: Decimal | None = None) -> str:
     groups = figures.customers
+    who = owners(figures)
     head = ('<div class="mx-row head"><div class="n">Customer</div><div>Sales</div><div>Profit after job costs</div>'
             '<div>Margin</div></div>')
     rows = []
@@ -589,7 +645,7 @@ def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None,
                     f'<tr><td>{escape(k[1])}<span class="ts">{status_html(figures.jobs[k]["profit_after_job_costs"])}'
                     f'</span></td><td class="r">{escape(money(figures.jobs[k]["profit_after_job_costs"].amount))}</td>'
                     "</tr>" for k in mine) + "</table>"
-        wrong = "" if checked else wrong_html(f, questions)
+        wrong = "" if checked else wrong_html(f, questions, who, lines)
         rows.append(
             f'<details class="mx-d"><summary><div class="mx-row">'
             f'<div class="n">{escape(customer)}<span class="mx-chev">›</span>{chip}</div>'
@@ -615,6 +671,7 @@ def _margin_tone(share: str, sales: qf.Figure, profit: qf.Figure, target: Decima
 
 def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None, target: Decimal | None = None) -> str:
     rows = []
+    who = owners(figures)
     for key, f in sorted(figures.jobs.items(), key=lambda item: (-item[1]["profit_after_job_costs"].amount, item[0])):
         sales, profit = f["sales"], f["profit_after_job_costs"]
         final = all(f[k].status == qp.COMPLETE for k in ("sales", "job_costs", "profit_after_job_costs"))
@@ -632,7 +689,7 @@ def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None, targ
             f'<div class="tagc">{tag}</div>'
             f'<div class="a {tone(profit)}">{escape(money(profit.amount))}{share_html}</div></div>{_sub(f)}</summary>'
             f'<div class="mx-break">{_breakdown(f)}{lines_behind(figures, lines or {}, key[0], key[1])}'
-            f'{"" if final else wrong_html(f, questions)}</div></details>')
+            f'{"" if final else wrong_html(f, questions, who, lines)}</div></details>')
     return (f'<div class="mx-card"><h3>Jobs <span style="font-weight:400;font-size:.85rem;color:#5A6F66">'
             f'· click a job to see how it adds up</span></h3>{"".join(rows)}</div>')
 

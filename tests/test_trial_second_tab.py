@@ -112,9 +112,25 @@ class SecondTabScriptTests(unittest.TestCase):
         # The conditions: never before 8 seconds, never before two connections closed without opening, never
         # once one opened or the app's content is there, and gone again as soon as either happens.
         for part in ("Date.now()-start<8000", "failed<2", "if(opened||content()){hide();return;}",
-                     "addEventListener('open',function(){ok=true;opened=true;hide();})",
+                     "addEventListener('open',function(){ok=true;opened=true;hide();",
                      "addEventListener('close',function(){if(!ok){failed++;}})"):
             self.assertIn(part, script)
+
+
+    def test_a_restarting_tab_never_shows_it(self):
+        # The PR #154 review, finding 4: the owner's only tab, reloading after End session ("?ended=1") or after a
+        # reload of the consented tab (its own live connection opened before in this tab session), is never told
+        # it's "another tab", whatever its connections do while the copy restarts.
+        script = ta.SECOND_TAB_SCRIPT
+        self.assertIn("var restarting=/(^|[?&])ended=1(&|$)/.test(window.location.search);", script)
+        self.assertIn("try{was=window.sessionStorage.getItem('mx-tab-connected')==='1';}catch(e){}", script)
+        self.assertIn("try{window.sessionStorage.setItem('mx-tab-connected','1');}catch(e){}", script)
+        # Both stop the message before anything else is checked, so it can't show.
+        self.assertIn("if(restarting||was||Date.now()-start<8000||failed<2||asking)return;", script)
+        self.assertEqual(1, script.count("show();"))  # the one place it can be shown is behind that check
+        self.assertLess(script.index("if(restarting||was||"), script.index("show();"))
+        # The flag is per tab and holds no data: a fixed key and a fixed value.
+        self.assertEqual(2, script.count("'mx-tab-connected'"))
 
 
 DRIVER = textwrap.dedent(r'''

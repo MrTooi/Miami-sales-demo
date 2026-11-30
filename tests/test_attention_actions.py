@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 from streamlit.testing.v1 import AppTest
 
@@ -374,6 +375,80 @@ class QuickBooksFixItTests(unittest.TestCase):
         self.assertEqual([ui.row_id(second)], [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Close"])
         self.assertIn(ui.row_id(first), [b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"])
         self.assertEqual(1, len([r for r in at.radio if r.label == "Your answer" and "account" in r.key]))
+
+
+
+def orphan_page():
+    """The questions and the results for the made-up full export; with session_state["no lines"], no attention line
+    points to any question (as when another answer cleared the line a question was opened from)."""
+    import sys
+    from pathlib import Path
+    import streamlit as st
+    for folder in (Path.cwd(), Path.cwd() / "tests"):
+        sys.path.insert(0, str(folder))
+    import quickbooks_results as qresults
+    import quickbooks_screens as qscreens
+    import test_quickbooks_coverage as t
+    report = t.full_export()
+    real = qresults.attention_rows
+    if st.session_state.get("no lines"):
+        qresults.attention_rows = lambda *a, **k: [(row, None) for row, _ in real(*a, **k)]
+    try:
+        answers = qscreens.question_screen(report, key="orphan")
+        qresults.results_screen(report, answers, questions_key="orphan")
+    finally:
+        qresults.attention_rows = real
+
+
+class FixItReviewTests(unittest.TestCase):
+    """The PR #154 review, findings 1 and 3."""
+
+    def start(self):
+        at = AppTest.from_function(orphan_page, default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception, at.exception)
+        return at
+
+    def test_a_question_whose_line_is_gone_comes_back_to_the_top(self):
+        at = self.start()
+        next(b for b in at.button if b.label == "Fix it").click().run()
+        self.assertEqual(1, len([b for b in at.button if b.label == "Close"]))
+        keys = [r.key for r in at.radio if r.label == "Your answer"]
+        self.assertEqual(2, len(keys))  # the next question at the top, and the fixed one inside its line
+        fixed = keys[-1]
+        at.session_state["no lines"] = True  # the line it was opened from is gone; the question is still open
+        at.run()
+        self.assertFalse(at.exception, at.exception)
+        keys = [r.key for r in at.radio if r.label == "Your answer"]
+        self.assertEqual([fixed], [k for k in keys if k == fixed])  # shown, once
+        self.assertEqual([], [b for b in at.button if b.label == "Close"])  # at the top, not in a line
+        self.assertEqual(fixed, keys[0])
+
+    def test_closing_a_skipped_question_leaves_it_skipped(self):
+        import quickbooks_screens as qscreens
+        import test_quickbooks_coverage as tc
+        report = tc.full_export()
+        import quickbooks_questions as qq
+        question = qq.open_questions(report).questions[0]
+        qid = qscreens.question_id(question)
+        with mock.patch.object(qscreens.st, "session_state", {}):
+            state = qscreens._state(report, "k")
+            state.skipped = [qid]
+            qscreens.fix(report, "k", question)  # Fix it: asked in its line
+            self.assertEqual((qid, []), (state.fixing, state.skipped))
+            qscreens.fix(report, "k", None)  # Close, with no answer
+            self.assertEqual((None, [qid]), (state.fixing, state.skipped))
+            # One that wasn't skipped stays not skipped after Close.
+            state.skipped = []
+            qscreens.fix(report, "k", question)
+            qscreens.fix(report, "k", None)
+            self.assertEqual([], state.skipped)
+            # Moving from a skipped question to another puts the first back on the skipped list.
+            other = qq.open_questions(report).questions[1]
+            state.skipped = [qid]
+            qscreens.fix(report, "k", question)
+            qscreens.fix(report, "k", other)
+            self.assertEqual((qscreens.question_id(other), [qid]), (state.fixing, state.skipped))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import unittest
 from decimal import Decimal as D
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -261,11 +262,72 @@ class WhatsWrongTests(unittest.TestCase):
         self.assertEqual(qr.HERE, qr.fix_for(qf.Hold(None, None, qf.NO_FILTER_YET), (question(qq.NO_FILTER),)))
         self.assertEqual(qr.SECOND_REPORT, qr.fix_for(qf.Hold(None, None, qf.ONE_REPORT), ()))
         no_costs = qf.Hold(None, None, "no job costs", kind=qf.NO_JOB_COSTS_HOLD)
-        self.assertEqual(qr.HERE, qr.fix_for(no_costs, (account,)))
+        mine = {12: SimpleNamespace(name="A (fictional):Deck")}
+        own_line = question(qq.LINE, row=12)
+        self.assertEqual(qr.HERE, qr.fix_for(no_costs, (own_line,), {no_costs: ("A (fictional)", None)}, mine))
+        self.assertEqual(qr.ABOVE, qr.fix_for(no_costs, (account,)))  # whose it is unknown: never "fix this here"
         self.assertEqual(qr.QUICKBOOKS, qr.fix_for(no_costs, ()))
         # A line of the second report is fixed in QuickBooks: MargenX asks nothing about it.
         self.assertEqual(qr.QUICKBOOKS, qr.fix_for(qf.Hold(12, D("1"), "r", report="Sales by Customer Detail"),
                                                    (question(qq.LINE, row=12),)))
+
+
+class NoJobCostsQuestionTests(unittest.TestCase):
+    """The PR #154 review, finding 2: a customer's "no job costs" line points only to a question about that
+    customer's (or job's) own lines, never to an unrelated one."""
+
+    def question(self, kind, **kw):
+        return qq.Question(key=f"{kind}:{kw.get('row', '')}", kind=kind, number=1, total=1, title="t", details=(),
+                           small_print="", choices=(), **kw)
+
+    def test_a_question_about_the_other_customer_never_says_fix_this_here(self):
+        hold = qf.Hold(None, None, "A (fictional): no job costs are counted for this customer...",
+                       kind=qf.NO_JOB_COSTS_HOLD)
+        who = {hold: ("A (fictional)", None)}
+        lines = {5: SimpleNamespace(name="B (fictional):Job 1"), 6: SimpleNamespace(name="Paper Co (fictional)")}
+        others = (self.question(qq.LINE, row=5),
+                  self.question(qq.ACCOUNT, entries=((5, "10/05/2026", "B-1", "B (fictional):Job 1", "100.00"),)))
+        self.assertIsNone(qr.question_for(hold, others, who, lines))
+        self.assertEqual(qr.ABOVE, qr.fix_for(hold, others, who, lines))
+        figs = group(done("100"), held_by(hold, "0"), held_by(hold, "100"))
+        panel = qr.wrong_html(figs, others, who, lines)
+        self.assertNotIn(qr.FIX_HERE, panel)
+        self.assertIn(escape(qr.FIX_ABOVE), panel)
+        # A vendor's line (no customer in its Name) isn't A's either.
+        self.assertIsNone(qr.question_for(hold, (self.question(qq.LINE, row=6),), who, lines))
+
+    def test_a_question_about_its_own_lines_does(self):
+        hold = qf.Hold(None, None, "A (fictional) › Deck: no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
+        who = {hold: ("A (fictional)", "Deck")}
+        lines = {5: SimpleNamespace(name="B (fictional):Deck"), 7: SimpleNamespace(name=" A (fictional) : Deck ")}
+        line_q = self.question(qq.LINE, row=7)
+        self.assertIs(line_q, qr.question_for(hold, (self.question(qq.LINE, row=5), line_q), who, lines))
+        account = self.question(qq.ACCOUNT, entries=((7, "10/07/2026", "B-2", "A (fictional):Deck", "50.00"),))
+        self.assertIs(account, qr.question_for(hold, (account,), who, lines))
+        # Another job of the same customer isn't this job's.
+        patio = {hold: ("A (fictional)", "Patio")}
+        self.assertIsNone(qr.question_for(hold, (line_q, account), patio, lines))
+
+    def test_the_sub_customers_question_only_when_its_lines_name_jobs(self):
+        hold = qf.Hold(None, None, "A (fictional): no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
+        jobs = self.question(qq.JOBS)
+        who = {hold: ("A (fictional)", None)}
+        self.assertIs(jobs, qr.question_for(hold, (jobs,), who, {2: SimpleNamespace(name="A (fictional):Deck")}))
+        self.assertIsNone(qr.question_for(hold, (jobs,), who, {2: SimpleNamespace(name="B (fictional):Deck")}))
+
+    def test_owners_say_whose_each_hold_is(self):
+        job_hold = qf.Hold(None, None, "A › Deck: no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
+        own = qf.Hold(None, None, "B: no job costs...", kind=qf.NO_JOB_COSTS_HOLD)
+        f = qf.Figures(scope="", jobs_on=True, company={},
+                       customers={"A": group(done("1"), held_by(job_hold, "0"), done("1")),
+                                  "B": group(done("1"), held_by(own, "0"), done("1"))},
+                       jobs={("A", "Deck"): group(done("1"), held_by(job_hold, "0"), done("1"))},
+                       resolutions=(), warnings=())
+        self.assertEqual({job_hold: ("A", "Deck"), own: ("B", None)}, qr.owners(f))
+
+
+def held_by(hold, amount):
+    return qf.Figure(D(amount), (hold,))
 
 
 class EscapingTests(unittest.TestCase):
