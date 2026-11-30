@@ -212,11 +212,14 @@ def question_screen(report: qp.ProfitAndLossDetail, cross_check=None, *, key: st
                          "questions shown now are about the files you uploaded.")
         st.info(_md(state.message))
         state.message = ""
-    if state.fixing is not None and (state.fixing not in open_keys or state.fixing in state.skipped
-                                     or state.changing is not None):
-        state.fixing = None  # answered, skipped, gone, or an earlier answer is being changed: back to the top
+    if state.fixing is not None and (state.fixing not in open_keys or state.fixing in state.skipped):
+        state.fixing = None  # answered, skipped or gone: nothing to put back
         state.fix_unskipped = False
         state.fix_top = False
+    elif state.fixing is not None and state.changing is not None:
+        # An earlier answer is being changed while this one is still open: it goes back to its place in the flow,
+        # skipped again if it was skipped before (the PR #154 round-3 review).
+        _close_fix(state)
     fixing_question = next((q for q in listing.questions if _id(q) == state.fixing), None)
     if (fixing_question is not None and fixing_question.kind == qq.JOB_COSTS
             and any(q.kind != qq.JOB_COSTS for q in listing.questions)):

@@ -517,5 +517,40 @@ class JobCostsStaysLastTests(unittest.TestCase):
         self.assertFalse([b for b in at.button if b.label == "Save answer" and "job-costs" in (b.key or "")])
 
 
+    def test_changing_an_earlier_answer_keeps_a_skipped_j1_skipped(self):
+        # The round-3 review: skip J1, open it through Fix it, Change an earlier answer, Keep my answer. J1 is still
+        # the same open question and must still be skipped, not shown at the top on its own.
+        import test_quickbooks_coverage as tc
+        at = AppTest.from_function(orphan_page, default_timeout=60)
+        at.run()
+        for _ in range(8):  # every question but J1
+            title = at.subheader[0].value if at.subheader else ""
+            if title == tc.JOB_COSTS_TITLE:
+                break
+            radio = next(r for r in at.radio if r.label == "Your answer")
+            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+                     tc.COVERAGE_TITLE: "Yes, I checked"}.get(title)
+            radio.set_value(label or next(o for o in radio.options if o.startswith("Job costs"))).run()
+            next(b for b in at.button if b.label == "Save answer").click().run()
+        self.assertEqual(tc.JOB_COSTS_TITLE, at.subheader[0].value)
+        next(b for b in at.button if b.label == "Skip for now").click().run()  # 1. skip J1
+        self.assertTrue(any(i.value.startswith("You skipped 1 question") for i in at.info))
+        line = next(t for t in fx.messages(at) if t.startswith("You haven't confirmed that every job cost"))
+        key = qr.line_id("report", "Profit and Loss Detail", qf.JOB_COSTS_HOLD, line)
+        fix_button = next(b for b in at.button if b.label == "Fix it" and b.key.endswith(key))
+        fix_button.click().run()  # 2. open it through Fix it
+        self.assertTrue(any("job-costs" in r.key for r in at.radio if r.label == "Your answer"))
+        review = next(e for e in at.expander if e.label.startswith("Your answers"))
+        next(b for b in review.button if b.label == "Change").click().run()  # 3. change an earlier answer
+        self.assertFalse(at.exception, at.exception)
+        next(b for b in at.button if b.label == "Keep my answer").click().run()  # 4. keep it
+        self.assertFalse(at.exception, at.exception)
+        # J1 is still skipped: not asked at the top, not open in its line.
+        self.assertTrue(any(i.value.startswith("You skipped 1 question") for i in at.info),
+                        [i.value for i in at.info])
+        self.assertFalse([r for r in at.radio if r.label == "Your answer" and "job-costs" in r.key])
+        self.assertEqual([], [b for b in at.button if b.label == "Close"])
+
+
 if __name__ == "__main__":
     unittest.main()
