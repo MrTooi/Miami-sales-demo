@@ -21,7 +21,7 @@ Alex's rule (2026-11-30): **the shop shouldn't get many emails.** The way in is 
 1. On margenx.org they click **Request a free trial** and fill in the short form.
 2. Alex gets in touch (a call, or the optional first reply) to set up a short meeting. At the meeting they run one QuickBooks report on their own computer while Alex watches (the fit check). If it fits, they get the trial terms to read and accept.
 3. When their copy is ready, they get **one short approval note**: "You're approved. Click Log in on margenx.org and use this email; you'll get a one-time code." It also gives the trial's end date and attaches the one-page guide.
-4. **The main way in, every time:** margenx.org → **Log in** → **Log in to MargenX** (this opens app.margenx.org) → type their email → Cloudflare emails them a one-time code → type the code → they're in their own copy of MargenX. There's no password and nothing to remember.
+4. **The main way in, every time:** margenx.org → **Log in** → **Log in to MargenX** (this opens app.margenx.org). When Cloudflare asks, they type their email, and Cloudflare emails them a one-time code to type in. Then they're in their own copy of MargenX. If they logged in recently on that browser, Cloudflare may let them straight in without asking (it remembers a login for a while). There's no password and nothing to remember.
 5. At the end date, or sooner if they ask, their copy is turned off. It's free, so there's nothing to cancel. **No reminder or "trial ended" email is sent:** the approval note already gave the end date.
 
 **What "approve within a day" can mean, honestly:** a reply can come within a day. The approval cannot. It needs the meeting, the signed terms and Alex's yes for that shop (step 3).
@@ -74,12 +74,19 @@ So that anyone, Claude included, can find a shop's copy from just the shop's nam
 
 ## Asking Claude to check or stop a copy
 Claude isn't always on, and it only knows what's written down or what it can see. In a Claude Code session, Alex can ask:
-- **"List every running trial copy."** Claude looks in Render for services named `margenx-trial-…` that aren't Suspended, and in Cloudflare for tunnels named `margenx-trial-…`, whether each is Healthy or Down, and whether it still has a public hostname. It reports in the chat only, never on GitHub.
-- **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: Suspend first, the stop-now, delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
+- **"List every running trial copy."** Claude lists **every** Render service named `margenx-trial-…`, Suspended ones included, because "Suspended" in Render isn't the same as stopped: a copy keeps running for about 2 minutes after Suspend (`docs/TRIAL_DEPLOYMENT.md`, section 5). For each one, it gives Render's displayed status, and then whether a stop is **verified**:
+  - the copy's log shows `stopping: asked to stop by the host` or `stopped now`, after the Suspend;
+  - its Cloudflare tunnel shows **Down**, with 0 connections;
+  - the tunnel has no public hostname (the routes are empty).
+
+  A copy without all three is reported as **possibly still running**. Claude reports in the chat only, never on GitHub.
+- **"Shut down <shop>"** (the shop's name or email). Claude finds `margenx-trial-<shop-slug>`, tells Alex the exact service, tunnel and policy it found, and asks Alex to confirm it's the right copy. Then it follows `docs/TRIAL_DEPLOYMENT.md`, section 7, in order, saying each step before doing it: Suspend first, the stop-now (see "Unresolved: the stop-now after Suspend" in step 8), delete the hostname, remove the email, revoke sessions, and the check. It stops and asks if anything looks different from the doc.
 
 **What Claude needs from Alex:** to be **signed in to Render and Cloudflare** in the browser Claude uses (the browser pane in the Claude app, or Chrome with the Claude extension). Alex signs in personally, including the two-step code. Claude never types a password or a code, and never asks for an API key or token.
 
 **What Claude never does,** even if asked: add an email to an Access rule, press Resume, Restart or Deploy on an ended copy (except Resume inside section 7's own check), or write a shop's name or email on GitHub.
+
+**The one step in the check that stays with Alex.** In section 7, step 4.v, if the copy doesn't come back in closed mode after Resume (no `closed` line, or the self-check doesn't say closed mode), the doc says to Suspend at once and then do a **Manual Deploy of the approved commit**. Claude presses Suspend, because that's a stop, and leaves the route disconnected. Then it **stops and asks Alex**. The pinned Manual Deploy is Alex's to do. Claude doesn't deploy.
 
 ## Who does what
 - **Alex** approves, invites and ends every trial, and sends every email to the shop. D-009, item 6, allows "invitations by anyone but Alex" only with a new decision.
@@ -112,7 +119,7 @@ This can happen before everything else is ready. It decides whether MargenX can 
 3. [ ] **Alex's yes for this shop**, recorded on #131 as "shop A" (no name).
 4. [ ] Agree the trial dates with the shop: the start day, and the end date and time in Miami time (14 days, as in the terms, section 1).
 5. [ ] **Today, set a reminder in your own calendar.** **A trial never ends by itself.** Nothing switches a copy off on its end date (D-009 rules out an automatic deadline), and Claude isn't always on, so it can't watch the date for you.
-   - **The reminder, on the last day, at the end time:** "Turn off [shop]'s copy" (step 8, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7). It takes about 10 minutes to stop the copy, and about 20 more for the check that proves it's off (the release run sheet allows about 30 minutes for each full stop). Nothing the shop uploaded is kept: MargenX reads files in memory only and clears them when a session ends or the copy stops, as the trial terms say. That promise is shown true by the release run and the providers' written answers, which come before any trial.
+   - **The reminder, on the last day, at the end time:** "Turn off [shop]'s copy" (step 8, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7). **Set aside about 30 minutes of your own time.** That's a planning allowance from the release run sheet, not a measured time: no full stop has been timed on a hosted copy yet. Two things here are different. **Your work time** is the clicks and the check that proves the copy is off. **How fast an open tab is cut** after you start is a separate number, and it must pass release check 5 (`docs/TRIAL_RELEASE_CHECKS.md`) before any trial. Nothing the shop uploaded is kept: MargenX reads files in memory only and clears them when a session ends or the copy stops, as the trial terms say. That promise is shown true by the release run and the providers' written answers, which come before any trial.
    - Optional: a second reminder the day before, to check that Abrey (the backup) is free at the end time. This one is for you, not an email to the shop.
    - Give Abrey the end time too.
 6. [ ] Choose the shop's short name for its copy (see "Names: one pattern per shop").
@@ -132,12 +139,12 @@ In this order:
 1. [ ] **Record privately:** the end date and time (Miami), that Alex is responsible, that Abrey is the backup, the approved commit (`docs/TRIAL_OPERATOR_CHECKLIST.md`, item 6).
 2. [ ] **Add the single allow rule (policy)**, **named `margenx-trial-<shop-slug>`**, with the shop person's exact email and nothing else: `docs/TRIAL_DEPLOYMENT.md`, section 4.3 ("When added") and section 5, item 6. Never "Everyone", never "Bypass".
 3. [ ] **Ask Abrey to switch the website's Log in button on** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). The button is only a link. It lets nobody in: Cloudflare Access and the one invited email do that.
-4. [ ] **Check the main way in yourself:** margenx.org → **Log in** → **Log in to MargenX**. Cloudflare's MargenX login page should appear. Don't type any email; just check the page appears. The approval note sends the shop down this exact path, so it has to work before the note goes out.
+4. [ ] **Check the main way in yourself, in a fresh private window** (a private or incognito window opened just for this, so no earlier login lets you skip a screen): margenx.org → **Log in** → **Log in to MargenX**. Cloudflare's MargenX login page, asking for an email, should appear. Don't type any email; just check the page appears. The approval note sends the shop down this exact path, so it has to work before the note goes out.
 5. [ ] **Send the one approval note** (template 2), with the one-page guide (`docs/TRIAL_SHOP_GUIDE.md`, its blanks filled in) attached. It's the only email the shop gets from us during the trial. It must give the trial's end date: D-009, item 2, and the operator checklist (item 8) require telling the shop its trial dates and sending the guide.
 6. [ ] Check that the end-of-trial calendar reminder from step 3 is set, with the right date and time.
 
 ## Step 6. First-login help
-The main way in is: margenx.org → **Log in** → **Log in to MargenX** → type the email → get a code from Cloudflare → type the code → MargenX opens. When a shop says it didn't work, walk them through that same path:
+The main way in is: margenx.org → **Log in** → **Log in to MargenX** → (if Cloudflare asks) type the email → get a code from Cloudflare → type the code → MargenX opens. When a shop says it didn't work, walk them through that same path:
 
 | What they say | What to do |
 |---|---|
@@ -148,18 +155,30 @@ The main way in is: margenx.org → **Log in** → **Log in to MargenX** → typ
 | "The page can't be reached" or "a Cloudflare error page". | The copy may have stopped. Look at Render's log. If it says `stopped: ... waiting for the host's stop`, the copy is down and won't come back by itself: follow `docs/TRIAL_OPERATOR_CHECKLIST.md`, section D (treat it as an early end, then tell the shop). |
 | "My bookkeeper (or partner) wants to log in too." | Not possible in this trial. One named person per shop (D-009, item 6). |
 | "I'll just email you the report." | Please don't. Ask them to describe the problem instead. You never ask for a financial file. |
-| They emailed a financial file anyway. | Don't open or forward it. Reply that we can't accept files by email and help them without it. Ask Alex how to delete it (see the decisions below). |
+| They emailed a financial file anyway. | See "If a shop emails us a financial file" below. |
 
 During the trial, nothing changes on the copy. If something must change, stop it first (`docs/TRIAL_OPERATOR_CHECKLIST.md`, section D).
 
+### If a shop emails us a financial file
+**Alex owns this** (Abrey: tell Alex, and do the same steps in your own inbox if it reached you).
+1. **Don't open it, download it or forward it.** Not even to check what it is.
+2. **Delete the message from the inbox, then delete that same message from Trash** so it's gone from the mailbox, not just moved.
+3. **If it was already forwarded** to anyone (Abrey, another address), ask them to do steps 1 and 2 and tell you when it's done. You can only take their word for it.
+4. **Reply to the shop** without the file: "We received a file by email. We did not open it, and we have deleted it from our mailbox. Please don't send files by email; tell us what you need and we'll help without it." Then help them.
+5. **Record privately** the date and that it was deleted, with no file name and nothing from it. Nothing goes on GitHub.
+
+**Don't promise more than you can check.** You can say it's deleted from **our** mailbox. You can't check, so don't promise, anything about copies elsewhere: the shop's own sent mail, the email provider's own backups, or Formspree. (The trial form takes no files, but anything typed into it stays in Formspree's records.)
+
 ## Step 7. Before the end (no email to the shop)
-1. [ ] Confirm Abrey still has the end time, and can open Render's Shell.
+1. [ ] Confirm Abrey still has the end time, and has the stop card. (The stop-now step in Render's Shell can't be counted on yet: see "Unresolved: the stop-now after Suspend" in step 8.)
 2. [ ] If the shop asked to go over the results together, hold that meeting **before** the end. After the end, their results are gone.
 
 ## Step 8. The end of the trial (on the end date, or sooner if they ask)
 The trial is free, so there's nothing to cancel and nothing to charge. Ending means turning their copy off.
 - **If the shop asks to stop early,** act on it as soon as you read it. An early end uses the same stop as the planned one (D-009, item 3).
 - **If Alex can't do it,** Abrey uses the stop card (`docs/TRIAL_OPERATOR_CHECKLIST.md`, the last section).
+
+**Unresolved: the stop-now after Suspend.** In last night's release run (PR #152, comment of 2026-11-30, 04:40 UTC), Render's Web Shell disconnected the moment Suspend was pressed, even though it had been opened beforehand. So `stop_now.py` could not run after Suspend. Until release check 5 (`docs/TRIAL_RELEASE_CHECKS.md`) settles this, and Alex approves any change to the order, don't count on the stop-now. Section 7, step 1.ii, already says what to do when the Shell won't open: don't wait, and go on to the next step. Without the stop-now, an open tab stays connected until Render's own stop, about 2 minutes after Suspend.
 
 1. [ ] **Stop the copy**, in the exact order of `docs/TRIAL_OPERATOR_CHECKLIST.md`, section E, which follows `docs/TRIAL_DEPLOYMENT.md`, section 7: Suspend first, then the stop-now, then delete the public hostname, then remove the email from the Access rule, revoke its sessions, and verify the cutoff with the restart check. **Removing the email alone never ends a trial** (section 7, last line).
 2. [ ] **The stop is complete** only when section 7, step 1.iv, is seen (tunnel Down, the `stopped now` or `stopping` log line, Render Suspended, routes empty).
@@ -213,7 +232,7 @@ Send it only after step 5, items 1 to 4: the allow rule is in, the website's Log
 
 > Dear [first name],
 >
-> You're approved. To start, click Log in on margenx.org and use [invited email address]. You will get a one-time code by email from Cloudflare, our login service. Type it in and you are in. There is no password. If the code does not arrive within a few minutes, please check your spam folder.
+> You're approved. To start, click Log in on margenx.org and, when asked, enter [invited email address]. Cloudflare, our login service, will then email you a one-time code. Type it in and you are in. There is no password. If the code does not arrive within a few minutes, please check your spam folder.
 >
 > Your trial ends on [end date] at [end time], Miami time, when we turn off your copy of MargenX. It is free, so there is nothing to cancel. The attached one-page guide shows how to add your QuickBooks report. Please never email us a financial file. If you need help or would like to stop early, just reply to this email.
 >
@@ -233,6 +252,6 @@ Send it only after step 5, items 1 to 4: the allow rule is in, the website's Log
 3. **What the one-day promise means.** This checklist promises a **reply** within one working day, not approval, because approval needs the meeting, the signed terms and every item in "What has to be true first".
 4. **One shop at a time, three in a row.** That's D-009. It means a waiting list, and one Log in address. Allowing overlapping trials, or more than three, would be a new decision, and would need a separate address and copy for each shop running at the same time.
 5. **The fit-check meeting: in person only, or a video screen-share too?** D-008 says Alex checks the export "on their screen" at a meeting. A video call adds another service that may record the screen. Template 1 says "at your shop" until Alex decides.
-6. **A financial file emailed to us anyway.** It needs a rule: who deletes it, from where (inbox and trash), and how that is recorded. This checklist only says not to open or forward it.
+6. **A financial file emailed to us anyway.** Alex owns it. The handling is in step 6 ("If a shop emails us a financial file"): don't open or forward it, delete it from the inbox and then from Trash, ask anyone it was forwarded to to do the same, reply without the file, and record it privately. It promises nothing about copies we can't check (the sender's side, the email provider's backups, Formspree). Confirm this before the first invite.
 7. **The naming rule's one exception.** Alex asked for the Render service, tunnel, Access application, policy and hostname all to follow `margenx-trial-<shop-slug>`. This checklist names the service, the tunnel and the policy that way, but keeps **one Access application and one address (`app.margenx.org`) for every shop**. A new application per shop would change a tested setting, and a per-shop address would be public and would break the single Log in button. Confirm, or ask for a different rule.
 8. **The website login page** (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). Approve the wording, the on/off switch, and Abrey switching it at the start and end of each trial. Also decide whether the website's Privacy Policy needs a line about the app's emailed-code login before the first invite (`docs/TRIAL_DEPLOYMENT.md`, section 10).

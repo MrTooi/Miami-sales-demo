@@ -9,8 +9,8 @@ Alex's rule (2026-11-30) is that the shop gets one short approval note and then 
 
 1. margenx.org → **Log in** (top menu) → this page.
 2. **Log in to MargenX** → `https://app.margenx.org/`, which shows Cloudflare's MargenX login page.
-3. The shop types the email we approved. Cloudflare emails them a one-time code.
-4. They type the code and they're in their own copy of MargenX. There's no password.
+3. When Cloudflare asks, the shop types the email we approved, and Cloudflare emails them a one-time code.
+4. They type the code and they're in their own copy of MargenX. There's no password. (If they logged in recently on that browser, Cloudflare may let them straight in without asking; it remembers a login for a while.)
 
 Everything below serves that path: the button has to be there while a shop's trial is open, and the page must never leave anyone stuck.
 
@@ -73,7 +73,7 @@ Replace the page's `<main>…</main>` with this. It uses only classes the page a
 
 ## Checks after publishing (Abrey, on a phone and a computer)
 1. With the switch **off**: `margenx.org/login` shows "MargenX app" and **Request a free trial**, which jumps to the form. No Log in button.
-2. With the switch **on**: it shows "Log in to MargenX". The button opens `https://app.margenx.org/`, which shows Cloudflare's MargenX login page, asking for the invited email. (Don't type any email: just check the page appears.)
+2. With the switch **on**, in a **fresh private window** (private or incognito, opened just for this, so no earlier login skips a screen): it shows "Log in to MargenX". The button opens `https://app.margenx.org/`, which shows Cloudflare's MargenX login page, asking for an email. (Don't type any email: just check the page appears.)
 3. The top menu's **Log in** still goes to `/login`, and the trial form still sends.
 4. On a phone, the card fits the screen with no sideways scrolling.
 
