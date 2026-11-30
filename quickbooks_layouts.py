@@ -149,6 +149,10 @@ def _period(text: str, all_dates_allowed: bool = False) -> tuple[date | None, da
     return start, end
 
 
+# A cash-basis export (the trial names it to the owner with what to do: quickbooks_upload.is_cash_basis).
+CASH_BASIS = "it's a cash-basis report, and MargenX knows only the accrual-basis layout"
+
+
 def _footer(text: str) -> tuple[str, str | None]:
     """(basis, problem) for the report's last line."""
     found = FOOTER.fullmatch(text)
@@ -160,7 +164,7 @@ def _footer(text: str) -> tuple[str, str | None]:
     if run_on is None or WEEKDAYS[run_on.weekday()] != weekday or not (1 <= int(hour) <= 12 and int(minute) < 60):
         return "", f"the last line, '{qr._shown(text)}', doesn't hold a real date and time"
     if basis == "Cash":
-        return "", "it's a cash-basis report, and MargenX knows only the accrual-basis layout"
+        return "", CASH_BASIS
     return basis, None
 
 

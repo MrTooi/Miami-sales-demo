@@ -363,6 +363,12 @@ def page_text(at) -> str:
     return "\n".join(out)
 
 
+def qflow_upload(data):
+    """A real upload record for an "other" file (the page reads its name and bytes to check for a cash-basis report)."""
+    import quickbooks_upload
+    return quickbooks_upload.Upload(1, "File in box 2.xlsx", data)
+
+
 class NoFileNameTests(unittest.TestCase):
     """Blocker 5: no refusal, error or title on the trial page repeats the shop's own file name."""
 
@@ -392,7 +398,7 @@ class NoFileNameTests(unittest.TestCase):
                                                                                 up.workbook())),
                                        "reads only QuickBooks Online's",
                                        {"quickbooks_upload__sort_files": {"return_value": SimpleNamespace(
-                                           quickbooks=True, other=[object()])}}),
+                                           quickbooks=True, other=[qflow_upload(up.workbook())])}}),
             "a reader failure": ((self.named(up.workbook()), None), "MargenX couldn't read this file",
                                  {"quickbooks_upload__sort_files": {"side_effect": ValueError(up.NAME_MARKER)}}),
         }

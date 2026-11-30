@@ -169,6 +169,13 @@ OWN_FILES_NOTE = ("Try MargenX with the made-up samples below, or with your own 
 QUICKBOOKS_ONLY = ("MargenX's trial reads only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by "
                    "Customer Detail), exported to Excel. This file isn't one of those, so it wasn't read. Remove it, "
                    "and follow the export steps in your guide.")
+CASH_BASIS = ("{box} is a QuickBooks report exported on the cash basis, so MargenX didn't read it: MargenX reads "
+              "QuickBooks reports on the accrual basis only. In QuickBooks Online, run the report again with "
+              "**Accounting method: Accrual** (step 2 of your guide), export it to Excel, and add that file instead.")
+# Next to the upload boxes: a file over the limit is refused before MargenX reads any of it, so the box shows its own
+# error, never MargenX's words; this says what the limit is and what to do (PR #152 release-run preparation).
+SIZE_NOTE = ("Each file can be at most 5 MB (5,000,000 bytes). For a bigger file the box shows an error and MargenX "
+             "doesn't read it: export a shorter date range from QuickBooks instead.")
 # A login older than the cutoff (after a logout, or after MargenX was restarted unexpectedly): a way back in.
 ENDED_PAGE = (
     "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"

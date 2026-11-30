@@ -221,6 +221,7 @@ def _trial_uploads() -> None:
             st.warning(ta.ADDRESSES_USED_UP.format(n=ta.MAX_ADDRESSES))  # instead of only the box's own refusal
         else:
             st.caption(ta.ADDRESSES_NOTE.format(n=ta.MAX_ADDRESSES))
+        st.caption(ta.SIZE_NOTE)
     # Each file is named by its box, never by the shop's own file name: no message, title or refusal MargenX
     # writes on the page can repeat a name the shop chose (uploads plan v7, section 7; round-1 review, blocker 5).
     # The upload box itself (Streamlit's widget, in the browser) still lists the file the person picked.
@@ -242,7 +243,12 @@ def _trial_uploads() -> None:
                 st.stop()
             found = qflow.sort_files(files)
             if not found.quickbooks or found.other:
-                st.error(ta.QUICKBOOKS_ONLY)
+                # A cash-basis export gets its own plain words (what to do); any other file the general refusal.
+                cash = [u for u in found.other if qflow.is_cash_basis(u.name, u.data)]
+                for u in cash:
+                    st.error(ta.CASH_BASIS.format(box=ui.md_text(u.name.removesuffix(".xlsx"))))
+                if len(cash) < len(found.other) or not found.other:
+                    st.error(ta.QUICKBOOKS_ONLY)
                 st.stop()
             ui.section("Your files")
             shown, _ = qflow.show(found, results_area, key="qbo-trial")

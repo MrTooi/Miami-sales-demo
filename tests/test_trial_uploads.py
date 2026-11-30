@@ -825,7 +825,9 @@ class TrialPagePieces(unittest.TestCase):
 
     def test_a_quickbooks_report_with_another_file_alongside_is_refused(self):
         state, consent = self.consented_state()
-        found = SimpleNamespace(quickbooks=True, other=[object()])
+        import quickbooks_upload
+        # A real upload record for the other file (the page reads its name and bytes to check for a cash-basis report).
+        found = SimpleNamespace(quickbooks=True, other=[quickbooks_upload.Upload(1, "File in box 2.xlsx", workbook())])
         with consent, mock.patch("quickbooks_upload.sort_files", return_value=found), \
                 mock.patch("quickbooks_upload.show") as show:
             at = self.run_page(state, uploads=(FakeUpload("pnl.xlsx", workbook()), FakeUpload("other.xlsx", workbook())))
