@@ -21,7 +21,7 @@ from typing import Callable
 
 import streamlit as st
 
-from job_profit import CATEGORIES, CATEGORY_LABELS, ProfitReport
+from job_profit import CATEGORIES, CATEGORY_LABELS, ZERO, ProfitReport
 from marginx_insights import Insight, Summary, _thin_biggest_customer, job_name, money, percent, pricing
 
 BRAND = "MargenX"  # the product name, in one place
@@ -154,6 +154,17 @@ details[open] .mx-wrong{background:var(--mx-amber-bg)}
 #mx-questions{scroll-margin-top:84px}
 .mx-break td .ts{display:block;font-size:.74rem;color:var(--mx-muted);font-weight:400}
 .mx-break .sub{font-weight:600;margin:10px 0 2px;font-size:.84rem;color:var(--mx-ink)}
+.mx-break .sub .mx-chip{font-weight:600}.mx-break .sub.ctot{margin-top:14px;padding-top:8px;border-top:1px solid var(--mx-line)}
+.mx-out{font-size:.82rem;color:var(--mx-muted);margin:0 0 4px}
+details.mx-lines{margin-top:12px;border:1px solid var(--mx-line);border-radius:10px;background:#fff}
+details.mx-lines>summary{list-style:none;cursor:pointer;padding:8px 12px;font-weight:600;font-size:.86rem;color:var(--mx-green-dark)}
+details.mx-lines>summary::-webkit-details-marker{display:none}
+details.mx-lines>summary::after{content:" ›";color:var(--mx-muted);display:inline-block}details.mx-lines[open]>summary::after{transform:rotate(90deg)}
+details.mx-lines .mx-more>summary{margin:6px 12px 10px}
+.mx-line{padding:8px 12px;border-top:1px solid var(--mx-line);font-size:.82rem}
+.mx-line .m{color:var(--mx-muted);font-size:.76rem}
+.mx-line .v{display:flex;justify-content:space-between;gap:10px;margin-top:2px}.mx-line .v b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mx-line .y{color:var(--mx-muted);margin-top:2px}
 .mx-ans{display:block;font-size:.76rem;color:var(--mx-blue);margin-top:2px}
 /* "What needs your attention" in the app: Streamlit's own fold, with a button on the lines that have one. */
 .mx-attn-note{font-size:.84rem;color:var(--mx-muted);margin:-4px 0 4px}
@@ -534,13 +545,13 @@ def attention_box(rows: list[AttentionRow], key: str, note: str, foot_html: str 
 TOP = 5  # rows shown before "See more"
 
 
-def top_rows(rows: list[str], noun: str) -> str:
-    """The first TOP rows, then the rest behind "See more (N)"."""
-    if len(rows) <= TOP:
+def top_rows(rows: list[str], noun: str, top: int = TOP, see_all: bool = False) -> str:
+    """The first `top` rows, then the rest behind "See more (N)" (the rest), or "See all (N)" (all of them)."""
+    if len(rows) <= top:
         return "".join(rows)
-    rest = len(rows) - TOP
-    return ("".join(rows[:TOP]) + f'<details class="mx-more"><summary><span class="more">See more ({rest})</span>'
-            f'<span class="less">Show fewer {escape(noun)}</span></summary>{"".join(rows[TOP:])}</details>')
+    label = f"See all ({len(rows)})" if see_all else f"See more ({len(rows) - top})"
+    return ("".join(rows[:top]) + f'<details class="mx-more"><summary><span class="more">{label}</span>'
+            f'<span class="less">Show fewer {escape(noun)}</span></summary>{"".join(rows[top:])}</details>')
 
 
 def news_titles(report: ProfitReport) -> set[str]:
@@ -749,8 +760,59 @@ def _after_costs(summary: Summary) -> tuple[str, str] | None:
             note)
 
 
+def _job_lines(j) -> list[str]:
+    """A job's breakdown rows: sold for, every cost category it has, and what's left. A cost is subtracted; a net
+    credit (a refund from a supplier) is added back, never shown as "−-$20"."""
+    lines = [f'<tr><td>Sold for</td><td class="r">{_money(j.sales)}</td></tr>'] if j.invoice_lines else []
+    lines += [f'<tr><td>{escape(CATEGORY_LABELS[c])}{"" if j.costs[c] > 0 else " (credit)"}</td>'
+              f'<td class="r">{"−" if j.costs[c] > 0 else "+"}{_money(abs(j.costs[c]))}</td></tr>'
+              for c in CATEGORIES if j.costs[c]]
+    if j.contribution is not None:
+        lines.append(f'<tr class="tot"><td>Left after job costs</td><td class="r">{_money(j.contribution)}</td></tr>')
+    return lines
+
+
+def customer_jobs(report: ProfitReport, customer) -> tuple[list, list]:
+    """(the jobs in this customer's total, the customer's other jobs). The total counts the jobs billed to this
+    customer alone that have a figure, exactly as job_profit adds up the customer's sales and costs."""
+    jobs = [j for j in report.jobs if j.job_id in customer.jobs]
+    counted = [j for j in jobs if j.customers == (customer.customer,) and j.contribution is not None]
+    return counted, [j for j in jobs if j not in counted]
+
+
+def _customer_breakdown(report: ProfitReport, c) -> str:
+    """Inside a customer's row (closed until opened): each job with every number, then the customer's total, each
+    cost category added up across the jobs in that total (exact Decimal, from the report's own figures)."""
+    counted, others = customer_jobs(report, c)
+    tag = {"complete": "Complete", "provisional": "Needs a check", "unavailable": "No figure yet"}
+    parts = []
+    for j in counted:
+        chip = "" if j.status == "complete" else f' <span class="mx-chip">{tag[j.status]}</span>'
+        parts.append(f'<div class="sub">{escape(j.description or "Job")} · {escape(j.job_id)}{chip}</div>'
+                     f'<table>{"".join(_job_lines(j))}</table>')
+    for j in others:
+        why = ("billed to more than one customer" if len(j.customers) > 1 else "no figure yet")
+        parts.append(f'<div class="sub">{escape(j.description or "Job")} · {escape(j.job_id)} '
+                     f'<span class="mx-chip">{escape(tag[j.status])}</span></div>'
+                     f'<div class="mx-out">Not in this customer\'s total: {why}.</div>')
+    if counted:
+        totals = {k: sum((j.costs[k] for j in counted), ZERO) for k in CATEGORIES}
+        sales = sum((j.sales for j in counted), ZERO)
+        rows = [f'<tr><td>Sales</td><td class="r">{_money(sales)}</td></tr>']
+        rows += [f'<tr><td>{escape(CATEGORY_LABELS[k])}{"" if totals[k] > 0 else " (credit)"}</td>'
+                 f'<td class="r">{"−" if totals[k] > 0 else "+"}{_money(abs(totals[k]))}</td></tr>'
+                 for k in CATEGORIES if totals[k]]
+        so_far = "" if c.status == "complete" else " so far"
+        rows.append(f'<tr class="tot"><td>Left after job costs{so_far}</td><td class="r">'
+                    f'{_money(sales - sum(totals.values(), ZERO))}</td></tr>')
+        chip = "" if c.status == "complete" else ' <span class="mx-chip">Needs a check</span>'
+        parts.append(f'<div class="sub ctot">Customer total{chip}</div><table>{"".join(rows)}</table>')
+    return "".join(parts)
+
+
 def _customers(report: ProfitReport) -> None:
-    """A table of customers by what they leave you: sales, left after job costs and margin, nothing else."""
+    """A table of customers by what they leave you: sales, left after job costs and margin. Opening a customer
+    shows every number behind it: each job's breakdown and the customer's total by cost category."""
     counted = [c for c in report.customers if c.contribution is not None]
     if not counted:
         return
@@ -762,10 +824,7 @@ def _customers(report: ProfitReport) -> None:
         # A customer whose jobs need a check may be missing costs: its margin is "so far", as in the job list.
         margin = "—" if share is None else f"{share}%{'' if checked else ' so far'}"
         note = "" if checked else '<small class="chk">Needs a check</small>'
-        jobs = [j for j in report.jobs if j.job_id in c.jobs]
-        inner = "".join(f'<tr><td>{escape(j.description or "Job")} · {escape(j.job_id)}</td>'
-                        f'<td class="r">{"—" if j.contribution is None else _money(j.contribution)}</td></tr>'
-                        for j in jobs)
+        inner = _customer_breakdown(report, c)
         why = f'<div class="why">{escape(" ".join(c.reasons))}</div>' if c.reasons else ""
         # Green above $0 (the owner's choice, 2026-11-30); "Needs a check" stays beside an unfinished figure.
         good = " pos" if c.contribution > 0 else ""
@@ -774,7 +833,7 @@ def _customers(report: ProfitReport) -> None:
             f'<div class="n">{escape(c.customer)}<span class="mx-chev">›</span>{note}</div>'
             f'<div>{_money(c.sales)}</div><div class="lft{good}">{_money(c.contribution)}</div>'
             f'<div class="mg{good if share is not None else ""}">{margin}</div></div></summary>'
-            f'<div class="mx-break"><table>{inner}</table>{why}</div></details>')
+            f'<div class="mx-break">{inner}{why}</div></details>')
     rows = rows[:1] + [top_rows(rows[1:], "customers")]
     legend = ""
     left_out = [c.customer for c in report.customers if c.contribution is None]
@@ -824,13 +883,7 @@ def _jobs(report: ProfitReport, summary: Summary) -> None:
         share_html = (f'<span class="p">{share}% margin{" so far" if j.status != "complete" else ""}</span>'
                       if share is not None else "")
         dot = "loss" if j.contribution is not None and j.contribution < 0 else j.status
-        lines = [f'<tr><td>Sold for</td><td class="r">{_money(j.sales)}</td></tr>'] if j.invoice_lines else []
-        # A cost is subtracted; a net credit (a refund from a supplier) is added back, never shown as "−-$20".
-        lines += [f'<tr><td>{escape(CATEGORY_LABELS[c])}{"" if j.costs[c] > 0 else " (credit)"}</td>'
-                  f'<td class="r">{"−" if j.costs[c] > 0 else "+"}{_money(abs(j.costs[c]))}</td></tr>'
-                  for c in CATEGORIES if j.costs[c]]
-        if j.contribution is not None:
-            lines.append(f'<tr class="tot"><td>Left after job costs</td><td class="r">{amount}</td></tr>')
+        lines = _job_lines(j)
         why = f'<div class="why">{escape(" ".join(j.reasons))}</div>' if j.reasons else ""
         price = pricing(j, summary.usual_margin)
         tip = ""

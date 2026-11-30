@@ -101,8 +101,9 @@ class DemoPageTests(unittest.TestCase):
             self.assertIn(f'<td>Sold for</td><td class="r">{mi.money(job.sales)}</td>', block)
         for customer in report.customers:
             block = next(b for b in blocks if f'<div class="n">{customer.customer}<' in b)
-            for job_id in customer.jobs:
-                self.assertIn(f"· {job_id}</td>", block)
+            for job_id in customer.jobs:  # each job's own breakdown, inside the customer (the full breakdown)
+                self.assertRegex(block, rf'<div class="sub">[^<]* · {re.escape(job_id)}( <span|</div>)')
+            self.assertIn('<div class="sub ctot">Customer total', block)
 
     def test_contractor_and_custom_shop_pages(self):
         for shop, title, what, finding in (

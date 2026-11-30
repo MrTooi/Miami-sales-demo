@@ -537,7 +537,35 @@ def _attention_box(report, figures: qf.Figures, questions: tuple, cross_check, k
     ui.attention_box(rows, f"attn-{key}-{qf.report_fingerprint(report)}", _attention_note(rows))
 
 
-def _customers(figures: qf.Figures, questions: tuple) -> str:
+LINES_SHOWN = 10  # lines behind a customer or a job shown before "See all (N)"
+
+
+def lines_behind(figures: qf.Figures, lines: dict, customer: str, job: str | None = None) -> str:
+    """"The lines behind these numbers": a closed fold inside an open customer (or job), with each line the report
+    gave this customer (or job), as figures.resolutions has it: row, date and account when the report shows them,
+    the amount, what it was counted as and why. A line still held back says "Held". Nothing is added up here."""
+    held = held_lines(figures)
+    found = [r for r in figures.resolutions if r.customer == customer and (job is None or r.job == job)]
+    if not found:
+        return ""
+    out = []
+    for r in found:
+        line = lines.get(r.row)
+        where = [f"Row {r.row}"]
+        if line is not None and line.date.strip():
+            where.append(line.date.strip())
+        if line is not None and line.account_path:
+            where.append(" › ".join(part.strip() for part in line.account_path))
+        counted = "Not counted yet" if r.kind == qf.NOT_RESOLVED else f"Counted as {r.kind}"
+        chip = '<span class="mx-chip">Held</span> ' if ("Profit and Loss Detail", r.row) in held else ""
+        out.append(f'<div class="mx-line"><div class="m">{escape(" · ".join(where))}</div>'
+                   f'<div class="v"><span>{chip}{escape(counted)}</span><b>{escape(money(r.amount))}</b></div>'
+                   f'<div class="y">{escape(plain(r.reason))}</div></div>')
+    return (f'<details class="mx-lines"><summary>The lines behind these numbers ({len(found)})</summary>'
+            f'{ui.top_rows(out, "lines", top=LINES_SHOWN, see_all=True)}</details>')
+
+
+def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None) -> str:
     groups = figures.customers
     head = ('<div class="mx-row head"><div class="n">Customer</div><div>Sales</div><div>Profit after job costs</div>'
             '<div>Margin</div></div>')
@@ -563,14 +591,15 @@ def _customers(figures: qf.Figures, questions: tuple) -> str:
             f'<div>{escape(money(sales.amount))}</div>'
             f'<div class="lft {tone(profit)}">{escape(money(profit.amount))}</div>'
             f'<div class="mg {"" if share == "—" else tone(profit)}">{escape(share)}</div></div>{_sub(f)}</summary>'
-            f'<div class="mx-break">{_breakdown(f)}{jobs}{wrong}</div></details>')
+            f'<div class="mx-break">{_breakdown(f)}{jobs}{lines_behind(figures, lines or {}, customer)}{wrong}'
+            '</div></details>')
     legend = ("" if figures.jobs_on else '<div class="mx-legend">Profit is shown by customer: you haven\'t said that '
               "sub-customers are jobs.</div>")
     return (f'<div class="mx-card"><h3>Customers, by what they leave you</h3>{head}'
             f'{ui.top_rows(rows, "customers")}{legend}</div>')
 
 
-def _jobs(figures: qf.Figures, questions: tuple) -> str:
+def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None) -> str:
     rows = []
     for key, f in sorted(figures.jobs.items(), key=lambda item: (-item[1]["profit_after_job_costs"].amount, item[0])):
         sales, profit = f["sales"], f["profit_after_job_costs"]
@@ -587,7 +616,8 @@ def _jobs(figures: qf.Figures, questions: tuple) -> str:
             f'<div class="w">{escape(key[1])}<span class="mx-chev">›</span> <small>· {escape(key[0])}</small></div>'
             f'<div class="tagc">{tag}</div>'
             f'<div class="a {tone(profit)}">{escape(money(profit.amount))}{share_html}</div></div>{_sub(f)}</summary>'
-            f'<div class="mx-break">{_breakdown(f)}{"" if final else wrong_html(f, questions)}</div></details>')
+            f'<div class="mx-break">{_breakdown(f)}{lines_behind(figures, lines or {}, key[0], key[1])}'
+            f'{"" if final else wrong_html(f, questions)}</div></details>')
     return (f'<div class="mx-card"><h3>Jobs <span style="font-weight:400;font-size:.85rem;color:#5A6F66">'
             f'· click a job to see how it adds up</span></h3>{"".join(rows)}</div>')
 
@@ -617,9 +647,9 @@ def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
     st.caption(_md(qf.RELIANCE))
     st.caption(_md(qf.JOB_COSTS_RELIANCE))
     if figures.customers:
-        ui._html(_customers(figures, questions))
+        ui._html(_customers(figures, questions, {line.row: line for line in report.lines}))
     if figures.jobs_on and figures.jobs:
-        ui._html(_jobs(figures, questions))
+        ui._html(_jobs(figures, questions, {line.row: line for line in report.lines}))
 
     with st.expander("Details: what these figures cover and how each line was counted"):
         # The same figures as tables, each with its status in the same cell (they can be saved as CSV).
