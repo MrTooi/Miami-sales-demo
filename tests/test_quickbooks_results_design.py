@@ -1,8 +1,8 @@
 """The QuickBooks results in MargenX's look (the design touch-up): every shop sees its own numbers in the polished
 screen, and nothing on it makes an unfinished figure look final.
 
-- Green only for a Complete figure above $0, red only for a Complete figure below $0; a figure that needs a check
-  stays in ink beside its "Needs a check" chip.
+- Profit is green above $0 and red below $0, whatever its status (the owner's choice, 2026-11-30); an unfinished
+  figure is told apart by its "Needs a check" chip and what's held, always beside it.
 - Every figure that isn't final has its status and what's held beside it (plan v7), on the card or the row itself.
 - Customers: the top 5, then "See more (N)".
 - A job that needs a check has "What's wrong?", listing that job's own reasons, and where each can be fixed: an open
@@ -51,44 +51,66 @@ def value_class(html: str, label: str) -> str:
 
 
 class ColourTests(unittest.TestCase):
-    def test_green_and_red_only_for_complete_figures(self):
-        self.assertEqual("pos", qr.tone(done("10")))
-        self.assertEqual("neg", qr.tone(done("-10")))
-        self.assertEqual("", qr.tone(done("0")))
-        # A figure that needs a check is never coloured, whichever way it points.
-        self.assertEqual("", qr.tone(held("10")))
-        self.assertEqual("", qr.tone(held("-10")))
+    """The owner's choice (2026-11-30): every profit above $0 is green and every profit below $0 is red, whatever its
+    status. What tells an unfinished figure apart is its "Needs a check" chip and what's held, always beside it."""
 
-    def test_the_cards_colour_only_complete_profit(self):
+    def test_green_above_zero_and_red_below_for_every_status(self):
+        for make in (done, held):
+            self.assertEqual("pos", qr.tone(make("10")))
+            self.assertEqual("neg", qr.tone(make("-10")))
+            self.assertEqual("", qr.tone(make("0")))
+
+    def test_the_cards_colour_profit_and_keep_the_status_beside_it(self):
         complete = qr._metric_cards(figures())
         self.assertEqual("pos", value_class(complete, "Profit after job costs"))
         self.assertEqual("pos", value_class(complete, "Profit margin"))
+        self.assertIn('<div class="v pos">$600.00</div><div class="st"><span class="mx-chip ok">Complete</span>',
+                      complete)
         unfinished = figures(company={"sales": held("1000"), "job_costs": done("400"),
                                       "profit_after_job_costs": held("600"), "overhead": done("0"),
                                       "other": done("0"), "after_overhead": held("600")})
         html = qr._metric_cards(unfinished)
-        self.assertEqual("", value_class(html, "Profit after job costs"))
-        self.assertEqual("", value_class(html, "Profit margin"))
-        self.assertIn('<div class="v ">60% so far</div>', html)  # 600 / 1000, and not final
+        self.assertEqual("pos", value_class(html, "Profit after job costs"))
+        self.assertEqual("pos", value_class(html, "Profit margin"))
+        # Green, and still says it needs a check, with what's held, right beside the figure.
+        self.assertIn('<div class="v pos">$600.00</div><div class="st"><span class="mx-chip">Needs a check</span> '
+                      '$50.00 held</div>', html)
+        self.assertIn('<div class="v pos">60% so far</div>', html)  # 600 / 1000, and not final
+        self.assertEqual("", value_class(html, "Sales"))  # colour is for profit only
         loss = figures(company={"sales": done("1000"), "job_costs": done("1400"), "profit_after_job_costs": done("-400"),
                                 "overhead": done("0"), "other": done("0"), "after_overhead": done("-400")})
         self.assertEqual("neg", value_class(qr._metric_cards(loss), "Profit after job costs"))
-        loss_so_far = figures(company={**loss.company, "profit_after_job_costs": held("-400")})
-        self.assertEqual("", value_class(qr._metric_cards(loss_so_far), "Profit after job costs"))
+        loss_so_far = qr._metric_cards(figures(company={**loss.company, "profit_after_job_costs": held("-400")}))
+        self.assertEqual("neg", value_class(loss_so_far, "Profit after job costs"))
+        self.assertIn('<div class="v neg">-$400.00</div><div class="st"><span class="mx-chip">Needs a check</span> '
+                      '$50.00 held</div>', loss_so_far)
+        # No margin (sales of $0 or less) means no colour, even with a profit.
+        no_sales = qr._metric_cards(figures(company={**loss.company, "sales": done("0"),
+                                                     "profit_after_job_costs": done("50")}))
+        self.assertEqual("", value_class(no_sales, "Profit margin"))
 
-    def test_rows_colour_only_complete_profit(self):
+    def test_rows_colour_profit_and_keep_the_status_beside_it(self):
         customers = {"Up (fictional)": group(done("100"), done("40"), done("60")),
                      "Down (fictional)": group(done("100"), done("140"), done("-40")),
-                     "Down so far (fictional)": group(done("100"), held("140"), held("-40"))}
+                     "Down so far (fictional)": group(done("100"), held("140"), held("-40")),
+                     "Up so far (fictional)": group(done("100"), held("40"), held("60"))}
         html = qr._customers(figures(customers), ())
         rows = dict(re.findall(r'<div class="n">([^<]*)<span.*?<div class="lft ([^"]*)">', html))
-        self.assertEqual({"Up (fictional)": "pos", "Down (fictional)": "neg", "Down so far (fictional)": ""}, rows)
+        self.assertEqual({"Up (fictional)": "pos", "Down (fictional)": "neg", "Down so far (fictional)": "neg",
+                          "Up so far (fictional)": "pos"}, rows)
+        for name in ("Down so far (fictional)", "Up so far (fictional)"):
+            row = re.search(rf'<div class="n">{re.escape(name)}<.*?</summary>', html).group(0)
+            self.assertIn('<small class="chk">Needs a check</small>', row)
+            self.assertIn('<div class="mx-sub">Profit after job costs: Needs a check ($50.00 held)</div>', row)
         jobs = {("C (fictional)", "Up"): group(done("100"), done("40"), done("60")),
                 ("C (fictional)", "Down"): group(done("100"), done("140"), done("-40")),
                 ("C (fictional)", "Maybe"): group(done("100"), held("140"), held("-40"))}
         html = qr._jobs(figures(jobs=jobs, jobs_on=True), ())
         found = dict(re.findall(r'<div class="w">([^<]*)<span.*?<div class="a ([^"]*)">', html))
-        self.assertEqual({"Up": "pos", "Down": "neg", "Maybe": ""}, found)
+        self.assertEqual({"Up": "pos", "Down": "neg", "Maybe": "neg"}, found)
+        maybe = re.search(r'<div class="w">Maybe<.*?</summary>', html).group(0)
+        self.assertIn('<span class="mx-tag provisional">Needs a check</span>', maybe)
+        self.assertIn("Needs a check ($50.00 held)", maybe)
         self.assertIn('<span class="mx-dot provisional"></span><div class="w">Maybe', html)  # never the loss dot
 
     def test_only_complete_losses_count_as_losing_money(self):
@@ -119,7 +141,7 @@ class StatusBesideEveryFigureTests(unittest.TestCase):
         html = qr._metric_cards(unfinished)
         self.assertIn('<div class="l">Sales</div><div class="v ">$1,000.00</div><div class="st"><span class="mx-chip">'
                       'Needs a check</span> $25.00 held</div>', html)
-        self.assertIn('<div class="l">Profit after job costs</div><div class="v ">$600.00</div><div class="st">'
+        self.assertIn('<div class="l">Profit after job costs</div><div class="v pos">$600.00</div><div class="st">'
                       '<span class="mx-chip">Needs a check</span> $75.00 held</div>', html)
         # Behind the ⓘ: overhead, other items and the profit after them, each with its own status.
         tip = re.search(r'<span class="mx-tip" role="tooltip">(.*?)</span></span></div>', html).group(1)
@@ -140,7 +162,7 @@ class StatusBesideEveryFigureTests(unittest.TestCase):
         self.assertIn('<div class="mx-sub">Sales and profit: Needs a check ($30.00 held)</div>', html)
         self.assertIn('<div class="mx-sub">Profit after job costs: Needs a check (1 line of unknown amount held)</div>',
                       html)
-        self.assertIn('<div class="mg ">60% so far</div>', html)
+        self.assertIn('<div class="mg pos">60% so far</div>', html)
         jobs = {("C (fictional)", "Deck"): group(done("100"), held("40", held_amount="40"), held("60", held_amount="40"))}
         html = qr._jobs(figures(jobs=jobs, jobs_on=True), ())
         self.assertIn('<div class="mx-sub">Profit after job costs: Needs a check ($40.00 held)</div>', html)

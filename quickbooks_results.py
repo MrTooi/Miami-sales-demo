@@ -13,8 +13,9 @@ the count of lines held. The upload page (pages/1_MargenX_Import.py) shows it be
 On screen (the design touch-up, Alex 2026-11-30): every shop sees its own figures in MargenX's look (marginx_ui's
 cards and rows, as the example shops have): the headline as a status card, the key figures as cards with each one's
 status in small print under it, "What needs your attention" folded away, customers (the top 5, then "See more"),
-jobs with "What's wrong?" on each one that needs a check, and the details. Green only for a Complete figure above $0,
-red only for a Complete figure below $0: a figure that needs a check stays in ink. The tables above (cell(),
+jobs with "What's wrong?" on each one that needs a check, and the details. Profit is green above $0 and red below
+(the owner's choice, 2026-11-30); every figure that isn't final keeps its "Needs a check" chip and what's held right
+beside it, so the colour never stands in for the status. The tables above (cell(),
 company_rows(), group_rows()) stay in the details, word for word.
 """
 from __future__ import annotations
@@ -242,9 +243,10 @@ def status(figure: qf.Figure) -> tuple[bool, str]:
 
 
 def tone(figure: qf.Figure) -> str:
-    """Colour for a profit: green only for a Complete figure above $0, red only for a Complete figure below $0. A figure
-    that needs a check stays in ink, so an unfinished number never looks like confirmed good (or bad) news."""
-    if figure.status != qp.COMPLETE or figure.amount == 0:
+    """Colour for a profit: green above $0, red below $0 (the owner's choice, 2026-11-30: every profit shows green). A
+    figure that isn't final always keeps its "Needs a check" chip and what's held right beside it (status_html), so the
+    colour never stands in for the status."""
+    if figure.amount == 0:
         return ""
     return "pos" if figure.amount > 0 else "neg"
 
@@ -386,7 +388,7 @@ def _metric_cards(figures: qf.Figures) -> str:
                       "sales minus the costs of doing the jobs. Overhead (rent, insurance, office) and other income "
                       "and expenses come after it.</span>", "What's left after overhead")
     share, final = margin(sales, profit)
-    share_cls = tone(profit) if final else ""
+    share_cls = "" if share == "—" else tone(profit)  # no margin, no colour
     if share == "—":
         share_note = f"Sales add up to {money(sales.amount)}, so there's no margin to show"
     else:
@@ -486,7 +488,7 @@ def _customers(figures: qf.Figures, questions: tuple) -> str:
             f'<div class="n">{escape(customer)}<span class="mx-chev">›</span>{chip}</div>'
             f'<div>{escape(money(sales.amount))}</div>'
             f'<div class="lft {tone(profit)}">{escape(money(profit.amount))}</div>'
-            f'<div class="mg {tone(profit) if final else ""}">{escape(share)}</div></div>{_sub(f)}</summary>'
+            f'<div class="mg {"" if share == "—" else tone(profit)}">{escape(share)}</div></div>{_sub(f)}</summary>'
             f'<div class="mx-break">{_breakdown(f)}{jobs}{wrong}</div></details>')
     legend = ("" if figures.jobs_on else '<div class="mx-legend">Profit is shown by customer: you haven\'t said that '
               "sub-customers are jobs.</div>")

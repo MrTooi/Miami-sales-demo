@@ -40,7 +40,7 @@ class HeadlineTests(unittest.TestCase):
             b"Bill,Date,Vendor,Job,Type,Amount\n" + COMPLETE_J1 + b"B-3,10/01/2026,Landlord,,Rent,10.00\n"))
         self.assertIn('<div class="s">From 1 of 2 jobs</div>', html)
         # The margin is of the same jobs, and says so.
-        self.assertIn('<div class="l">Profit margin</div><div class="v ">50%</div>'
+        self.assertIn('<div class="l">Profit margin</div><div class="v green">50%</div>'
                       '<div class="s">After job costs, before rent and overhead · from 1 of 2 jobs</div>', html)
         self.assertIn('0 of 1</div><div class="s">jobs with complete costs', html)  # jobs losing money
         self.assertIn("A total after them isn't shown yet", html)
@@ -109,7 +109,7 @@ class HeadlineTests(unittest.TestCase):
         html = render(report_from(
             b"Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\nI-2,10/02/2026,A,J-1,-100.00\n",
             b"Bill,Date,Vendor,Job,Type,Amount\n" + COMPLETE_J1))
-        self.assertIn('<div class="l">Left after job costs</div><div class="v ">-$50</div>', html)
+        self.assertIn('<div class="l">Left after job costs</div><div class="v red">-$50</div>', html)
         self.assertIn('<div class="l">Profit margin</div><div class="v ">—</div><div class="s">Sales on these jobs '
                       "add up to $0, so there&#x27;s no margin to show</div>", html)
         self.assertNotIn("No job has a figure yet", html)
@@ -117,7 +117,7 @@ class HeadlineTests(unittest.TestCase):
         html = render(report_from(
             b"Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\nI-2,10/02/2026,A,J-1,-150.00\n",
             b"Bill,Date,Vendor,Job,Type,Amount\n" + COMPLETE_J1))
-        self.assertIn('<div class="l">Left after job costs</div><div class="v ">-$100</div>', html)
+        self.assertIn('<div class="l">Left after job costs</div><div class="v red">-$100</div>', html)
         self.assertIn('<div class="l">Profit margin</div><div class="v ">—</div><div class="s">Sales on these jobs '
                       "add up to -$50, so there&#x27;s no margin to show</div>", html)
         self.assertNotRegex(html, r'Profit margin</div><div class="v [^"]*">-?\d+%')
@@ -133,7 +133,7 @@ class HeadlineTests(unittest.TestCase):
         self.assertIn("From all 8 jobs · some still need a check", html)
         # A margin that counts jobs still needing a check says it may change (a missing cost or sale could move it
         # either way), beside the complete jobs' margin.
-        self.assertIn('<div class="l">Profit margin</div><div class="v ">33%</div><div class="s">After job costs, '
+        self.assertIn('<div class="l">Profit margin</div><div class="v green">33%</div><div class="s">After job costs, '
                       "before rent and overhead · may change, some jobs need a check · jobs with complete "
                       "costs: 30%</div>", html)
         self.assertIn("After the $2,000 of costs not tied to any job (overhead such as rent), these files leave "
@@ -191,6 +191,9 @@ class DesignTests(unittest.TestCase):
         j1 = jobs[jobs.index("· J-1</small>"):]
         j1 = j1[:j1.index("</details>")]
         self.assertIn('<span class="mx-wrong">What\'s wrong?</span>', j1)
+        # Green above $0 whatever the status (the owner's choice); its "Needs a check" tag sits right beside it.
+        self.assertIn('<span class="mx-tag provisional">Needs a check</span>', j1)
+        self.assertIn('<div class="a pos">$80', j1)
         self.assertIn('<div class="wrong"><b>What\'s wrong</b><div class="why">No materials or outsourced work recorded.',
                       j1)
         self.assertIn(escape(ui.DEMO_FIX), j1)
@@ -324,10 +327,14 @@ class SafetyTests(unittest.TestCase):
                                   (SAMPLES / "demo_contractor_costs.csv").read_bytes()))
         self.assertIn('<div class="mx-row head"><div class="n">Customer</div><div>Sales</div>'
                       '<div>Left after job costs</div><div>Margin</div></div>', html)
-        self.assertIn('<div>$33,600</div><div class="lft pos">$1,900</div><div class="mg pos">6%</div>', html)  # Ocean View
-        # Green only for a complete figure: Kendall Pediatrics (below) still needs a check, so its figures stay in ink.
-        self.assertIn('<div>$6,300</div><div class="lft">$3,200</div><div class="mg">51% so far</div>', html)
-        self.assertIn('<small class="chk">Needs a check</small>', html)  # Kendall Pediatrics, no labor cost
+        self.assertIn('<div>$33,600</div><div class="lft pos">$1,900</div><div class="mg pos">6%</div>',
+                      html)  # Ocean View
+        # Green above $0 whatever the status (the owner's choice, 2026-11-30): Kendall Pediatrics still needs a check
+        # (no labor cost), and says so on its own row, beside its figures.
+        kendall = re.search(r'<div class="n">Kendall Pediatrics[^<]*<span class="mx-chev">›</span>(.*?)</summary>',
+                            html).group(1)
+        self.assertIn('<small class="chk">Needs a check</small>', kendall)
+        self.assertIn('<div>$6,300</div><div class="lft pos">$3,200</div><div class="mg pos">51% so far</div>', kendall)
         self.assertIn('<div class="mx-row loss">', html)  # Gomez Family lost $650
         self.assertNotIn("mx-bar", html)
 

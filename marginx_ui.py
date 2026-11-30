@@ -102,8 +102,8 @@ div[data-testid="stExpander"]{border:1px solid var(--mx-line)!important;border-r
 [data-testid="stDataFrame"]{border:1px solid var(--mx-line);border-radius:12px;overflow:hidden}
 .stAlert{border-radius:14px!important}
 div[data-testid="stAlertContentWarning"]{font-size:.88rem}
-/* Status beside every figure: a calm status card, small print under each value, and colour only for a final figure
-   (green for Complete and above $0, red for Complete and below $0; a figure that needs a check stays in ink). */
+/* Status beside every figure: a calm status card, small print under each value. Profit is green above $0 and red below
+   (the owner's choice, 2026-11-30); a figure that needs a check always keeps its "Needs a check" chip beside it. */
 .mx-status{display:flex;gap:12px;align-items:flex-start;background:var(--mx-card);border:1px solid var(--mx-line);border-left:4px solid #E0A43A;border-radius:14px;padding:13px 18px;margin:-6px 0 16px;font-size:.95rem;line-height:1.5;color:var(--mx-ink)}
 .mx-status.ok{border-left-color:var(--mx-green)}
 .mx-status .mx-ico{flex:0 0 26px;height:26px;font-size:.85rem}
@@ -530,6 +530,13 @@ def _unread_note(summary: Summary) -> str:
     return f"{' and '.join(parts)} couldn't be read and {'isn' if one else 'aren'}'t included" if parts else ""
 
 
+def _tone(amount) -> str:
+    """Green above $0, red below (the owner's choice, 2026-11-30); none for no figure or exactly $0."""
+    if amount is None or amount == 0:
+        return ""
+    return "green" if amount > 0 else "red"
+
+
 def _metrics(summary: Summary) -> list[tuple[str, str, str, str]]:
     """The four headline cards as (label, value HTML, plain-text note, colour class).
 
@@ -564,7 +571,8 @@ def _metrics(summary: Summary) -> list[tuple[str, str, str, str]]:
         losing_note.append(f"{summary.possible_losses}{more} may have lost money, still {needs} a check")
     return [
         ("Sales", _money(summary.sales), sales_note, ""),
-        ("Left after job costs", left[0], left[1], ""),
+        ("Left after job costs", left[0], left[1],
+         _tone(summary.left_after_job_costs if summary.jobs_with_figure else None)),
         _margin_card(summary),
         ("Jobs losing money", losing, " · ".join(losing_note),
          "red" if summary.losing_jobs else ("amber" if summary.possible_losses else "green")),
@@ -593,7 +601,7 @@ def _margin_card(summary: Summary) -> tuple[str, str, str, str]:
         if summary.usual_margin is not None:
             note.append(f"jobs with complete costs: {percent(summary.usual_margin, 1)}%")
     return ("Profit margin", f"{summary.share_percent}%", " · ".join(note),
-            "red" if summary.share_percent < 0 else "")
+            "red" if summary.share_percent < 0 else ("green" if summary.share_percent > 0 else ""))
 
 
 def _after_costs(summary: Summary) -> tuple[str, str] | None:
@@ -647,13 +655,13 @@ def _customers(report: ProfitReport) -> None:
                         f'<td class="r">{"—" if j.contribution is None else _money(j.contribution)}</td></tr>'
                         for j in jobs)
         why = f'<div class="why">{escape(" ".join(c.reasons))}</div>' if c.reasons else ""
-        # Green only for a complete figure above $0: a figure that needs a check never reads as good news.
-        good = " pos" if checked and c.contribution > 0 else ""
+        # Green above $0 (the owner's choice, 2026-11-30); "Needs a check" stays beside an unfinished figure.
+        good = " pos" if c.contribution > 0 else ""
         rows.append(
             f'<details class="mx-d"><summary><div class="mx-row{" loss" if c.contribution < 0 else ""}">'
             f'<div class="n">{escape(c.customer)}<span class="mx-chev">›</span>{note}</div>'
             f'<div>{_money(c.sales)}</div><div class="lft{good}">{_money(c.contribution)}</div>'
-            f'<div class="mg{good}">{margin}</div></div></summary>'
+            f'<div class="mg{good if share is not None else ""}">{margin}</div></div></summary>'
             f'<div class="mx-break"><table>{inner}</table>{why}</div></details>')
     rows = rows[:1] + [top_rows(rows[1:], "customers")]
     legend = ""
@@ -680,8 +688,8 @@ def _jobs(report: ProfitReport, summary: Summary) -> None:
         who = escape(", ".join(j.customers) or "No customer")
         amount = "—" if j.contribution is None else _money(j.contribution)
         neg = " neg" if j.contribution is not None and j.contribution < 0 else ""
-        if j.status == "complete" and j.contribution is not None and j.contribution > 0:
-            neg = " pos"  # green only for a complete job above $0
+        if j.contribution is not None and j.contribution > 0:
+            neg = " pos"  # green above $0 (the owner's choice); the status tag stays beside it
         share = percent(j.contribution, j.sales) if j.contribution is not None else None
         # A job that needs a check may be missing costs: its margin is shown as "so far", not as fact.
         share_html = (f'<span class="p">{share}% margin{" so far" if j.status != "complete" else ""}</span>'

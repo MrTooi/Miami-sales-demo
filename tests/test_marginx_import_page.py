@@ -690,15 +690,16 @@ class MargenXImportPageTests(unittest.TestCase):
             start = html.index('<div class="l">Profit margin</div>')
             return html[start:html.index("</div></div>", start)]
 
-        self.assertIn('<div class="v ">75%</div>', margin_card())  # $74.50 of $100 so far: the $40 isn't on J-1
+        # Green above $0 whatever the status (the owner's choice, 2026-11-30); "may change" says it isn't final.
+        self.assertIn('<div class="v green">75%</div>', margin_card())  # $74.50 of $100 so far: the $40 isn't on J-1
         self.assertIn("may change, some jobs need a check", margin_card())
         self.assertIn("these files leave <b>$24.50</b>, a 25% margin on all sales", screen())
         self.answer(at, "Job J-1 · X (fictional) · around that date")
-        self.assertIn('<div class="v ">35%</div>', margin_card())  # $34.50 of $100, complete
+        self.assertIn('<div class="v green">35%</div>', margin_card())  # $34.50 of $100, complete
         self.assertNotIn("may change", margin_card())
         self.assertIn("these files leave <b>$24.50</b>, a 25% margin on all sales", screen())
         self.answer(at, "Not for a job (a general business cost)")
-        self.assertIn('<div class="v ">75%</div>', margin_card())
+        self.assertIn('<div class="v green">75%</div>', margin_card())
         self.assertIn("may change, some jobs need a check", margin_card())  # J-1 now has no materials
         self.assertIn("these files leave <b>$24.50</b>, a 25% margin on all sales", screen())
 
