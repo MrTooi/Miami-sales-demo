@@ -160,6 +160,7 @@ details[open] .mx-wrong{background:var(--mx-amber-bg)}
 [class*="st-key-"][class*="-row-"]{border-top:1px solid var(--mx-line);padding-top:2px}
 [class*="st-key-"][class*="-row-"] .mx-item{border-top:0}[class*="st-key-"][class*="-row-"] .mx-item .t{font-weight:500}
 [class*="st-key-"][class*="-row-"] div.stButton>button,[class*="-done"] div.stButton>button{font-size:.82rem!important;padding:.2rem .7rem!important;min-height:0!important;white-space:nowrap}
+.mx-fixh{font-weight:600;font-size:.9rem;color:var(--mx-ink);margin:8px 0 0}
 [class*="st-key-"][class*="-fixbox-"] h3{font-size:1.05rem!important;padding:.2rem 0!important}
 [class*="st-key-"][class*="-fixbox-"]{background:#F6FBF8;border:1px solid var(--mx-line);border-radius:12px;padding:12px 14px;margin:0 0 10px}
 @media(max-width:700px){.mx-title{font-size:1.6rem}.mx-metric{padding:12px 14px}.mx-metric .v{font-size:1.3rem}.mx-row{grid-template-columns:minmax(0,1.2fr) repeat(3,minmax(0,1fr));gap:8px;font-size:.88rem}
@@ -418,6 +419,11 @@ def file_slots(kinds: set[str]) -> None:
                      f'{_icon("check" if ok else "file")}</span><span><b>{label}</b> · {"read" if ok else "waiting"}'
                      "</span></div>")
     _html(f'<div class="mx-slots">{"".join(slots)}</div>')
+
+
+def section_note(text: str) -> None:
+    """A short heading line inside a Fix it panel (file text, escaped)."""
+    _html(f'<div class="mx-fixh">{escape(text)}</div>')
 
 
 def section(title: str) -> None:

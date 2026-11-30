@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -579,8 +580,9 @@ with main:
             for reason in report.reasons:
                 st.info(ui.md_text(reason))
             return False
-        ui.results(report, mi.summarize(report), mi.attention(report), mi.period_text(report),
-                   ui.ResultsActions(f"attn-{files}", labor_fixes(report, files, labor)))
+        items = mi.attention(report)
+        ui.results(report, mi.summarize(report), items, mi.period_text(report),
+                   ui.ResultsActions(f"attn-{files}", labor_fixes(report, files, labor, items)))
         for note in report.notes:
             # The overhead note is already shown as the "after overhead" line; the rest stay visible here.
             if "overhead or fee line" not in note:
@@ -607,36 +609,60 @@ with main:
                               ).hexdigest()[:32]
 
 
-    def labor_fixes(report: jp.ProfitReport, files: str, labor: dict) -> dict:
+    MORE = ("more",)  # the "N more jobs need a check" line, open (never a job number: that's always a string)
+
+
+    def labor_fixes(report: jp.ProfitReport, files: str, labor: dict, items: list) -> dict:
         """Fix it on each attention line about a job with "No labor recorded.": the question "Did this job have
-        labor?", asked inside that line. Only "No labor on this job" clears that reason; the other two keep it."""
+        labor?", asked inside that line. Only "No labor on this job" clears that reason; the other two keep it.
+
+        The list names at most a few jobs that need a check and sums up the rest ("N more jobs need a check"): that
+        line gets Fix it too, opening the same question for each of those jobs with "No labor recorded.", so every
+        such job can be answered on the page."""
         opened = f"nolabor-open-{files}"
+        titles = {item.title for item in items}
+
+        def ask(job, keep_open=None):
+            choices = list(ui.NO_LABOR_CHOICES)
+            given = labor.get(job.job_id)
+            choice = st.radio("Did this job have labor?", choices,
+                              index=choices.index(given) if given in choices else None,
+                              format_func=ui.NO_LABOR_CHOICES.get, key=f"nolabor-pick-{files}-{job.job_id}")
+            st.caption("The files have no labor line for this job. MargenX can't tell on its own whether that's "
+                       "right. Your answer changes no amount.")
+            if st.button("Save answer", type="primary", disabled=choice is None,
+                         key=f"nolabor-save-{files}-{job.job_id}"):
+                labor[job.job_id] = choice
+                st.session_state[opened] = keep_open
+                st.rerun()
+
+        def toggle(which):
+            st.session_state[opened] = None if st.session_state.get(opened) == which else which
+
         fixes = {}
+        rest = []  # jobs with "No labor recorded." that have no line of their own in the list
         for job in report.jobs:
             if jp.NO_LABOR not in job.reasons:
                 continue
-
-            def toggle(job_id=job.job_id):
-                st.session_state[opened] = None if st.session_state.get(opened) == job_id else job_id
-
-            def render(job=job):
-                choices = list(ui.NO_LABOR_CHOICES)
-                given = labor.get(job.job_id)
-                choice = st.radio("Did this job have labor?", choices,
-                                  index=choices.index(given) if given in choices else None,
-                                  format_func=ui.NO_LABOR_CHOICES.get, key=f"nolabor-pick-{files}-{job.job_id}")
-                st.caption("The files have no labor line for this job. MargenX can't tell on its own whether that's "
-                           "right. Your answer changes no amount.")
-                if st.button("Save answer", type="primary", disabled=choice is None,
-                             key=f"nolabor-save-{files}-{job.job_id}"):
-                    labor[job.job_id] = choice
-                    st.session_state[opened] = None
-                    st.rerun()
-
-            fix = (st.session_state.get(opened) == job.job_id, toggle, render)
-            fixes[f"{mi.job_name(job)} needs a check"] = fix
+            own = [f"{mi.job_name(job)} needs a check"]
             if job.contribution is not None and job.contribution < 0:
-                fixes[f"{mi.job_name(job)} may have lost {mi.money(-job.contribution)}"] = fix
+                own.append(f"{mi.job_name(job)} may have lost {mi.money(-job.contribution)}")
+            own = [title for title in own if title in titles]
+            if not own:
+                rest.append(job)
+                continue
+            fix = (st.session_state.get(opened) == job.job_id, lambda job_id=job.job_id: toggle(job_id),
+                   lambda job=job: ask(job))
+            for title in own:
+                fixes[title] = fix
+        more = next((title for title in titles if re.fullmatch(r"\d+ more jobs need a check", title)), None)
+        if rest and more:
+            def ask_each():
+                for job in rest:
+                    ui.section_note(f"{mi.job_name(job)}: {' '.join(job.reasons)}")
+                    ask(job, keep_open=MORE)  # the others stay in view after each answer
+
+            fixes[more] = (st.session_state.get(opened) == MORE, lambda: toggle(MORE), ask_each)
         return fixes
 
 

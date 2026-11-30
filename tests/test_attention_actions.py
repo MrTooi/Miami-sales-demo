@@ -246,6 +246,50 @@ class CsvFixItTests(unittest.TestCase):
         self.assertEqual("Provisional", status_of(self.at, "J-1")[0])
 
 
+class MoreJobsFixItTests(unittest.TestCase):
+    """The list names at most three jobs that need a check; every other job with "No labor recorded." is answered
+    from the "N more jobs need a check" line."""
+    SALES = "Invoice,Date,Customer,Job,Amount\n" + "".join(
+        f"I-{n},10/2{n}/2026,C{n} (fictional),J-{n},100.00\n" for n in range(1, 6))
+    COSTS = "Bill,Date,Vendor,Job,Type,Amount\n" + "".join(
+        f"B-{n},10/2{n}/2026,Paper (fictional),J-{n},Materials,30.00\n" for n in range(1, 6))
+
+    def setUp(self):
+        self.at, self.paths, self.tmp = page(self.SALES, self.COSTS)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_every_job_without_labor_can_be_answered_on_the_page(self):
+        at = self.at
+        self.assertFalse(at.exception, at.exception)
+        own = [f"Job J-{n} needs a check" for n in (1, 2, 3)]
+        fixable = {b.key.rsplit("-", 1)[1] for b in at.button if b.label == "Fix it"}
+        self.assertEqual({ui.row_id(t) for t in own} | {ui.row_id("2 more jobs need a check")}, fixable)
+        button(at, "Fix it", contains=ui.row_id("2 more jobs need a check")).click().run()
+        self.assertFalse(at.exception, at.exception)
+        asked = [r for r in at.radio if r.label == "Did this job have labor?"]
+        self.assertEqual(["J-4", "J-5"], [r.key.split("-", 3)[3] for r in asked])  # the 4th and the 5th job
+        next(r for r in asked if r.key.endswith("-J-5")).set_value(ui.NO_LABOR_NONE).run()
+        next(b for b in at.button if b.label == "Save answer" and b.key.endswith("-J-5")).click().run()
+        self.assertFalse(at.exception, at.exception)
+        self.assertEqual(("Complete", "$70.00"), status_of(at, "J-5"))
+        for n in (1, 2, 3, 4):
+            self.assertEqual("Provisional", status_of(at, f"J-{n}")[0])
+        self.assertIn(f'<span class="mx-ans">{ui.NO_LABOR_FINAL}</span>', html(at))
+        # The panel stays open for the one left, under the line's new count.
+        asked = [r.key.split("-", 3)[3] for r in at.radio if r.label == "Did this job have labor?"]
+        self.assertEqual(["J-4"], asked)
+        self.assertTrue(any(b.label == "Close" and ui.row_id("1 more jobs need a check") in b.key for b in at.button))
+
+    def test_the_other_answers_keep_the_4th_job_on_needs_a_check(self):
+        at = self.at
+        button(at, "Fix it", contains=ui.row_id("2 more jobs need a check")).click().run()
+        for choice in (ui.NO_LABOR_MISSING, ui.NO_LABOR_NOT_SURE):
+            next(r for r in at.radio if r.key.endswith("-J-4")).set_value(choice).run()
+            next(b for b in at.button if b.label == "Save answer" and b.key.endswith("-J-4")).click().run()
+            self.assertFalse(at.exception, at.exception)
+            self.assertEqual("Provisional", status_of(at, "J-4")[0], choice)
+
+
 class GotItTests(unittest.TestCase):
     def test_got_it_moves_news_to_reviewed_and_changes_no_figure(self):
         at, _, tmp = page(sample_set="demo")
