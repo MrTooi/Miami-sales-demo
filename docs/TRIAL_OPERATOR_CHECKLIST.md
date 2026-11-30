@@ -17,7 +17,7 @@
 2. [ ] Render: **Manual Deploy → the approved commit**, Auto-Deploy off, `MARGINX_TRIAL_INVITED_EMAIL` set to the shop person's exact email. **No Access allow rule yet.**
 3. [ ] **Verify against the baseline:** the same commit, settings, host, Access application, tunnel and limits as the release run. Any difference re-runs the checks it could affect.
 4. [ ] In Render's Shell: `python /app/deploy/trial/self_check.py` ends with **all refused by MargenX itself**.
-5. [ ] **With the shop still blocked:** an uninvited email gets no code; then test the stop on this copy (Suspend, stop-now); then **restart it, still with no invite**, and confirm it came back with the same commit, settings and access restrictions.
+5. [ ] **With the shop still blocked:** an uninvited email gets no code; then test the stop on this copy (the stop-now, then Suspend); then **restart it, still with no invite**, and confirm it came back with the same commit, settings and access restrictions.
 
 ## C. Open the trial
 6. [ ] Record privately: the closeout date and time, who is responsible, the backup, your approval and the approved commit.
@@ -32,11 +32,11 @@
 - Hold the follow-up meeting **before** the closeout if it uses the results screen.
 
 ## E. At the closeout, an early end, or an emergency (always the same)
-Open the copy's **Shell** a few minutes before a planned closeout.
-1. [ ] **Render → Suspend.**
-2. [ ] **Shell:** `python /app/deploy/trial/stop_now.py` (if the Shell won't open, don't wait).
+Open the copy's **Shell** a few minutes before a planned closeout. **Never press Suspend first: it closes the Shell.**
+1. [ ] **Shell:** `python /app/deploy/trial/stop_now.py`. If the Shell isn't usable within 30 seconds, skip this step.
+2. [ ] **Render → Suspend**, straight after (don't wait for the log).
 3. [ ] **Cloudflare:** delete the tunnel's public hostname.
-4. [ ] **Done when:** the tunnel shows Down, the log shows `stopped now` or `stopping: asked to stop by the host`, and Render shows Suspended. The routes are empty.
+4. [ ] **Done when:** the tunnel shows Down, the log shows `stopped now` or `stopping: asked to stop by the host` (and no `running` line after the stop-now), and Render shows Suspended. The routes are empty.
 5. [ ] Remove the shop's email from the Access rule.
 6. [ ] Revoke its Access sessions.
 7. [ ] Verify the cutoff, with the restart check in closed mode (`docs/TRIAL_DEPLOYMENT.md`, section 7, step 4). End suspended, with no route.
@@ -46,8 +46,8 @@ Open the copy's **Shell** a few minutes before a planned closeout.
 
 ## Abrey's stop card (the backup)
 Use it only if Alex can't stop the copy at the closeout time, or Alex asks you to.
-1. **Render** → the MargenX service → **Suspend**. Do this first.
-2. **Render** → the same service → **Shell** → type `python /app/deploy/trial/stop_now.py` and press Enter. If the Shell won't open, skip this step.
+1. **Render** → the MargenX service → **Shell** → type `python /app/deploy/trial/stop_now.py` and press Enter. If the Shell won't open within 30 seconds, skip this step. **Don't press Suspend before it: Suspend closes the Shell.**
+2. **Render** → the same service → **Suspend**, straight after.
 3. **Cloudflare** → Networks → Tunnels → the copy's tunnel → **Routes** → delete the public hostname.
 4. Wait until the tunnel shows **Down**, then tell Alex what you did and the times.
 

@@ -41,7 +41,7 @@
 ## Notes for Alex (not part of the terms)
 - **Several promises above are still conditional.** They follow the plan, but each must be shown true before the terms are used:
   - section 5's "in memory only", "no backups" and "not in logs": the uploads PR's cleanup and marker tests (release checks 2 and 6), and Render's written answer on what it keeps (plan section 3.4);
-  - section 7's stop: the release run's check 5 on Render (the stop-now's timing and the Shell after Suspend), with a slow upload in progress;
+  - section 7's stop: the release run's check 5 on Render (the stop-now's timing, run before Suspend now that Suspend closes the Shell), with a slow upload in progress;
   - section 5's list of what clears a file, and the 2-minute upload window: built in the uploads PR (plan v7) and checked in the release run on the exact image.
 
   What already matches the plan: one supported format, refused otherwise (section 3.1); the simple logout promise (D-009, Alex 2026-11-04); the stop procedure's order (section 3.5). Section 2's "Needs a check" wording follows the review's warning that shops may see mostly Needs a check.

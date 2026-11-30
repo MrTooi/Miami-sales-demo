@@ -99,10 +99,25 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
 
 ### 5. Closeout, early end and emergency stop
 **Now (PR B),** three times (one each for closeout, early end and emergency), with a results tab open:
-1. Open the copy's **Shell** first for the closeout run only; for the early-end and emergency runs, open it **after** Suspend, to learn whether Render still allows it.
-2. Run the stop procedure (`docs/TRIAL_DEPLOYMENT.md`, section 7), with the stop-now.
-3. **Record, in UTC to the second:** Suspend pressed; the stop-now asked; the `stopping now` and `stopped now` lines; **the open tab showing "Connecting"**; the tunnel Down; Render's later `stopping: asked to stop by the host` line; the route deleted.
-4. **Pass, for each of the three runs:** the open tab is cut within **10 seconds** of the stop-now, and nothing restarts the copy until Resume. **If the Shell can't be opened after Suspend, the early-end and emergency runs FAIL**, even if the closeout passes: an emergency can't count on a Shell opened in advance, and would fall back to Render's ~2-minute stop. Check 5 then stays **blocked** until a revised emergency procedure (for example, the stop-now before Suspend) is reviewed, approved by Alex, and demonstrated in all three runs.
+**The revised order (PR #152, after the release run of 2026-11-30):** Render's Shell closed the moment Suspend was pressed, so a stop-now after Suspend can't be sent. The stop procedure now runs **the stop-now first, then Suspend straight away, then deletes the route** (`docs/TRIAL_DEPLOYMENT.md`, section 7, step 1). It needs a review and Alex's approval, and is then shown in all three runs below.
+1. Open the copy's **Shell** in advance for the closeout run only. For the early-end and emergency runs, open it **only when the stop starts**, as an emergency would: this measures how long the Shell takes to open.
+2. Run the stop procedure (`docs/TRIAL_DEPLOYMENT.md`, section 7), in its order: the stop-now, then Suspend, then the route.
+3. **Record, in UTC to the second:**
+   - the stop started (and, for the early-end and emergency runs, the Shell ready);
+   - the stop-now asked;
+   - the `stopping now` and `stopped now` lines;
+   - **the open tab showing "Connecting"**;
+   - Suspend pressed;
+   - the tunnel Down;
+   - Render's later `stopping: asked to stop by the host` line;
+   - the route deleted;
+   - and whether any `margenx-trial: running` line appears after the stop-now.
+4. **Pass, for each of the three runs:**
+   - the open tab is cut within **10 seconds** of the stop-now;
+   - Suspend is pressed within **30 seconds** of the stop starting;
+   - **no `margenx-trial: running` line after the stop-now**, and nothing restarts the copy until Resume.
+
+   **If the Shell can't be used within 30 seconds** in the early-end or emergency run, that run **FAILS**, even if the closeout passes: Suspend then goes ahead without the stop-now, and the stop falls back to Render's ~2-minute stop. Check 5 then stays **blocked** until another emergency procedure is reviewed, approved by Alex, and shown in all three runs.
 5. **The closed-mode proof** (the B4 gap), once, during the restart check: before resuming, keep **Alex's exact-email rule** on the Access application (the operator-only copy), set `MARGINX_TRIAL_CLOSED=1`, Resume, reconnect the route, and log in with Alex's code. **Pass:** the page says **"This MargenX trial copy is closed."**, and the browser's developer tools show the response header **`X-MargenX-Gate: closed`**. That request passed Cloudflare and was refused by MargenX itself. Also run the self-check in the Shell: it must say **closed mode**. Then finish the restart check as written (rule removed, sessions revoked, both ways back in refused), and Suspend again.
 
 **Uploads PR:** the same three runs with a deliberately slow upload in progress (throttled, as in check 2): the upload can't finish being processed, and no result from it ever shows. The stop-now now kills MargenX's process group outright (log: `stopping now`); record the time from the stop-now to the open tab showing "Connecting".
@@ -126,5 +141,5 @@ One PR comment per check, in words, against the exact commit: what was done, the
 
 ## What this doesn't prove
 - **Real shop files.** The run uses made-up files only. Real files also need Render's and Cloudflare's written retention answers, the signed terms and Alex's yes for that shop.
-- **Render's Shell after Suspend** until check 5 has measured it.
+- **How long Render's Shell takes to open in an emergency, and the stop-now's timing on Render,** until check 5 has measured them. (Render's Shell closing at Suspend was seen on 2026-11-30, PR #152; the order above was changed for it.)
 - **Other hosts or settings.** Each check holds only for the exact build and settings it ran on. A change re-runs the checks it could affect (plan section 3.5).
