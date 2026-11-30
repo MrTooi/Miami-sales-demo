@@ -15,6 +15,7 @@ import base64
 import hashlib
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from typing import Callable
@@ -92,6 +93,7 @@ details[open] .mx-chev{display:inline-block;transform:rotate(90deg)}
 .mx-break tr,.mx-break td{border:0!important;background:transparent!important}.mx-break td{padding:3px 0!important;font-size:.88rem}.mx-break td.r{text-align:right;font-variant-numeric:tabular-nums}
 .mx-break tr.tot td{border-top:1px solid var(--mx-line);font-weight:700;padding-top:6px}
 .mx-break .why{color:var(--mx-amber);margin-top:8px}.mx-break .price{color:var(--mx-green-dark);margin-top:8px}
+.mx-job .a .p.below{color:var(--mx-red)!important}
 .mx-job .a .p{display:block;font-size:.75rem;font-weight:500;color:var(--mx-muted);font-family:'Inter',system-ui,sans-serif}
 .mx-legend{font-size:.78rem;color:var(--mx-muted);margin-top:8px}
 .mx-fine{margin:18px 4px 4px;line-height:1.45}
@@ -577,15 +579,44 @@ class ResultsActions:
     fixes: dict[str, tuple[bool, Callable[[], None], Callable[[], None]]]
 
 
+# The owner's desired profit margin (Alex, phase 2): its only effect is that a margin below it shows in red.
+# Session only: it lives in this session's state, so End session (which clears it) puts it back to the default.
+TARGET_DEFAULT = 30
+TARGET_KEY = "mx-target"
+TARGET_LABEL = "Desired profit margin (%)"
+TARGET_NOTE = "Profit margins below your desired profit margin show in red."
+
+
+def target_input() -> Decimal:
+    """"Desired profit margin: [30] %" under the title, with what red means beside it. Whole numbers 0 to 100 (the
+    box refuses anything else; the value is clamped here too)."""
+    box, note = st.columns([1, 2.6], vertical_alignment="bottom")
+    value = box.number_input(TARGET_LABEL, min_value=0, max_value=100, value=TARGET_DEFAULT, step=1,
+                             format="%d", key=TARGET_KEY)
+    note.caption(TARGET_NOTE)
+    return Decimal(max(0, min(100, int(value))))
+
+
+def below_target(profit, sales, target) -> bool:
+    """True when profit / sales is below the desired profit margin (target %), compared exactly (profit × 100 <
+    target × sales, in Decimal): a 29.6% margin, shown rounded as 30%, is still below a desired 30%. Never for no
+    margin (sales of $0 or less)."""
+    if target is None or profit is None or sales is None or sales <= 0:
+        return False
+    return profit * 100 < Decimal(target) * sales
+
+
 def results(report: ProfitReport, summary: Summary, items: list[Insight], period: str,
             actions: ResultsActions | None = None) -> None:
     """The results screen: headline, key numbers, what needs attention, customers and jobs. With actions (the app),
-    "What needs your attention" has Fix it and Got it buttons; without (the static demo page), it is plain HTML."""
+    the desired profit margin sits under the title and "What needs your attention" has Fix it and Got it buttons;
+    without (the static demo page), it is plain HTML with no desired profit margin."""
     _html(f'<div class="mx-kicker">{escape(period)}</div><div class="mx-title">Here\'s where your money was made</div>')
+    target = target_input() if actions is not None else None
 
     after = _after_costs(summary)
     cards = []
-    for label, value, sub, cls in _metrics(summary):
+    for label, value, sub, cls in _metrics(summary, target):
         extra = ""
         if label == "Left after job costs" and after:
             # Costs not tied to any job, and what's left after them: behind the ⓘ on this card.
@@ -620,8 +651,8 @@ def results(report: ProfitReport, summary: Summary, items: list[Insight], period
                               'out</div><div class="d">No job lost money and every figure is complete.</div></div></div>'],
                              0, "Nothing stands out"))
 
-    _customers(report)
-    _jobs(report, summary)
+    _customers(report, target)
+    _jobs(report, summary, target)
     _html(f'<div class="mx-legend mx-fine">{READING_NOTE}</div>')
 
 
@@ -661,7 +692,7 @@ def _tone(amount) -> str:
     return "green" if amount > 0 else "red"
 
 
-def _metrics(summary: Summary) -> list[tuple[str, str, str, str]]:
+def _metrics(summary: Summary, target: Decimal | None = None) -> list[tuple[str, str, str, str]]:
     """The four headline cards as (label, value HTML, plain-text note, colour class).
 
     "Left after job costs" always says which jobs it covers, so a partial total never reads as the whole.
@@ -697,13 +728,13 @@ def _metrics(summary: Summary) -> list[tuple[str, str, str, str]]:
         ("Sales", _money(summary.sales), sales_note, ""),
         ("Left after job costs", left[0], left[1],
          _tone(summary.left_after_job_costs if summary.jobs_with_figure else None)),
-        _margin_card(summary),
+        _margin_card(summary, target),
         ("Jobs losing money", losing, " · ".join(losing_note),
          "red" if summary.losing_jobs else ("amber" if summary.possible_losses else "green")),
     ]
 
 
-def _margin_card(summary: Summary) -> tuple[str, str, str, str]:
+def _margin_card(summary: Summary, target: Decimal | None = None) -> tuple[str, str, str, str]:
     """Profit margin: the share of sales left after job costs, for the same jobs as "Left after job costs".
 
     A margin that includes jobs still needing a check may change either way (a missing cost makes it too
@@ -724,8 +755,9 @@ def _margin_card(summary: Summary) -> tuple[str, str, str, str]:
         note.append("may change, some jobs need a check")
         if summary.usual_margin is not None:
             note.append(f"jobs with complete costs: {percent(summary.usual_margin, 1)}%")
+    below = below_target(summary.left_after_job_costs, summary.sales_with_figure, target)
     return ("Profit margin", f"{summary.share_percent}%", " · ".join(note),
-            "red" if summary.share_percent < 0 else ("green" if summary.share_percent > 0 else ""))
+            "red" if summary.share_percent < 0 or below else ("green" if summary.share_percent > 0 else ""))
 
 
 def _after_costs(summary: Summary) -> tuple[str, str] | None:
@@ -811,7 +843,7 @@ def _customer_breakdown(report: ProfitReport, c) -> str:
     return "".join(parts)
 
 
-def _customers(report: ProfitReport) -> None:
+def _customers(report: ProfitReport, target: Decimal | None = None) -> None:
     """A table of customers by what they leave you: sales, left after job costs and margin. Opening a customer
     shows every number behind it: each job's breakdown and the customer's total by cost category."""
     counted = [c for c in report.customers if c.contribution is not None]
@@ -829,11 +861,13 @@ def _customers(report: ProfitReport) -> None:
         why = f'<div class="why">{escape(" ".join(c.reasons))}</div>' if c.reasons else ""
         # Green above $0 (the owner's choice, 2026-11-30); "Needs a check" stays beside an unfinished figure.
         good = " pos" if c.contribution > 0 else ""
+        # Below the desired profit margin (exact), the margin is red; no margin ("—") is never coloured.
+        mg = "" if share is None else (" neg" if below_target(c.contribution, c.sales, target) else good)
         rows.append(
             f'<details class="mx-d"><summary><div class="mx-row{" loss" if c.contribution < 0 else ""}">'
             f'<div class="n">{escape(c.customer)}<span class="mx-chev">›</span>{note}</div>'
             f'<div>{_money(c.sales)}</div><div class="lft{good}">{_money(c.contribution)}</div>'
-            f'<div class="mg{good if share is not None else ""}">{margin}</div></div></summary>'
+            f'<div class="mg{mg}">{margin}</div></div></summary>'
             f'<div class="mx-break">{inner}{why}</div></details>')
     rows = rows[:1] + [top_rows(rows[1:], "customers")]
     legend = ""
@@ -867,7 +901,7 @@ DEMO_FIX = ("To fix it, add what's missing to your sales or cost file and load t
             "you can leave it: MargenX just can't confirm it from these files.")
 
 
-def _jobs(report: ProfitReport, summary: Summary) -> None:
+def _jobs(report: ProfitReport, summary: Summary, target: Decimal | None = None) -> None:
     tag = {"complete": "Complete", "provisional": "Needs a check", "unavailable": "No figure yet"}
     order = {"complete": 0, "provisional": 1, "unavailable": 2}
     jobs = sorted(report.jobs, key=lambda j: (j.contribution is None, -(j.contribution or 0), order[j.status], j.job_id))
@@ -881,7 +915,9 @@ def _jobs(report: ProfitReport, summary: Summary) -> None:
             neg = " pos"  # green above $0 (the owner's choice); the status tag stays beside it
         share = percent(j.contribution, j.sales) if j.contribution is not None else None
         # A job that needs a check may be missing costs: its margin is shown as "so far", not as fact.
-        share_html = (f'<span class="p">{share}% margin{" so far" if j.status != "complete" else ""}</span>'
+        # Below the desired profit margin (exact): the margin is red.
+        below = " below" if below_target(j.contribution, j.sales, target) else ""
+        share_html = (f'<span class="p{below}">{share}% margin{" so far" if j.status != "complete" else ""}</span>'
                       if share is not None else "")
         dot = "loss" if j.contribution is not None and j.contribution < 0 else j.status
         lines = _job_lines(j)

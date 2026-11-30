@@ -409,7 +409,7 @@ def _sub(figs: dict) -> str:
     return f'<div class="mx-sub">{escape(text)}</div>'
 
 
-def _metric_cards(figures: qf.Figures) -> str:
+def _metric_cards(figures: qf.Figures, target: Decimal | None = None) -> str:
     company = figures.company
     sales, profit = company["sales"], company["profit_after_job_costs"]
     # Behind the ⓘ: overhead, other items and the profit after them, each with its own status (plan v7).
@@ -420,7 +420,9 @@ def _metric_cards(figures: qf.Figures) -> str:
                       "sales minus the costs of doing the jobs. Overhead (rent, insurance, office) and other income "
                       "and expenses come after it.</span>", "What's left after overhead")
     share, final = margin(sales, profit)
-    share_cls = "" if share == "—" else tone(profit)  # no margin, no colour
+    # No margin, no colour; below the owner's desired profit margin (compared exactly), red.
+    share_cls = ("" if share == "—" else "neg" if ui.below_target(profit.amount, sales.amount, target)
+                 else tone(profit))
     if share == "—":
         share_note = f"Sales add up to {money(sales.amount)}, so there's no margin to show"
     else:
@@ -567,7 +569,8 @@ def lines_behind(figures: qf.Figures, lines: dict, customer: str, job: str | Non
             f'{ui.top_rows(out, "lines", top=LINES_SHOWN, see_all=True)}</details>')
 
 
-def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None) -> str:
+def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None,
+               target: Decimal | None = None) -> str:
     groups = figures.customers
     head = ('<div class="mx-row head"><div class="n">Customer</div><div>Sales</div><div>Profit after job costs</div>'
             '<div>Margin</div></div>')
@@ -592,7 +595,8 @@ def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None)
             f'<div class="n">{escape(customer)}<span class="mx-chev">›</span>{chip}</div>'
             f'<div>{escape(money(sales.amount))}</div>'
             f'<div class="lft {tone(profit)}">{escape(money(profit.amount))}</div>'
-            f'<div class="mg {"" if share == "—" else tone(profit)}">{escape(share)}</div></div>{_sub(f)}</summary>'
+            f'<div class="mg {_margin_tone(share, sales, profit, target)}">{escape(share)}</div></div>'
+            f'{_sub(f)}</summary>'
             f'<div class="mx-break">{_breakdown(f)}{jobs}{lines_behind(figures, lines or {}, customer)}{wrong}'
             '</div></details>')
     legend = ("" if figures.jobs_on else '<div class="mx-legend">Profit is shown by customer: you haven\'t said that '
@@ -601,7 +605,15 @@ def _customers(figures: qf.Figures, questions: tuple, lines: dict | None = None)
             f'{ui.top_rows(rows, "customers")}{legend}</div>')
 
 
-def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None) -> str:
+def _margin_tone(share: str, sales: qf.Figure, profit: qf.Figure, target: Decimal | None) -> str:
+    """A margin's colour: none for "—"; red below the owner's desired profit margin (exact); otherwise the profit's
+    own colour."""
+    if share == "—":
+        return ""
+    return "neg" if ui.below_target(profit.amount, sales.amount, target) else tone(profit)
+
+
+def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None, target: Decimal | None = None) -> str:
     rows = []
     for key, f in sorted(figures.jobs.items(), key=lambda item: (-item[1]["profit_after_job_costs"].amount, item[0])):
         sales, profit = f["sales"], f["profit_after_job_costs"]
@@ -612,7 +624,8 @@ def _jobs(figures: qf.Figures, questions: tuple, lines: dict | None = None) -> s
                f'<span class="mx-tag provisional">{NOT_FINAL}</span><span class="mx-wrong">What\'s wrong?</span>')
         number = percent(profit.amount, sales.amount)
         share_html = ("" if number is None else
-                      f'<span class="p">{number}% margin{"" if share_final else " so far"}</span>')
+                      f'<span class="p{" below" if ui.below_target(profit.amount, sales.amount, target) else ""}">'
+                      f'{number}% margin{"" if share_final else " so far"}</span>')
         rows.append(
             f'<details class="mx-d"><summary><div class="mx-job"><span class="mx-dot {dot}"></span>'
             f'<div class="w">{escape(key[1])}<span class="mx-chev">›</span> <small>· {escape(key[0])}</small></div>'
@@ -636,12 +649,13 @@ def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
     profit = figures.company["profit_after_job_costs"]
     ui._html(f'<div class="mx-kicker">{escape(layout.company)} · {escape(layout.period)}</div>'
              '<div class="mx-title">Here\'s where your money was made</div>')
+    target = ui.target_input()  # the desired profit margin: a margin below it shows in red, nothing else changes
     ok = profit.status == qp.COMPLETE
     ui._html(f'<div class="mx-status{" ok" if ok else ""}"><div class="mx-ico {"info" if ok else "warn"}">'
              f'{"✓" if ok else "!"}</div><div>{escape(headline(report, figures))}</div></div>')
     for warning in figures.warnings:
         st.warning(_md(warning))
-    ui._html(_metric_cards(figures))
+    ui._html(_metric_cards(figures, target))
     if questions_key is None:
         ui._html(_attention(figures))
     else:
@@ -649,9 +663,9 @@ def results_screen(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
     st.caption(_md(qf.RELIANCE))
     st.caption(_md(qf.JOB_COSTS_RELIANCE))
     if figures.customers:
-        ui._html(_customers(figures, questions, {line.row: line for line in report.lines}))
+        ui._html(_customers(figures, questions, {line.row: line for line in report.lines}, target))
     if figures.jobs_on and figures.jobs:
-        ui._html(_jobs(figures, questions, {line.row: line for line in report.lines}))
+        ui._html(_jobs(figures, questions, {line.row: line for line in report.lines}, target))
 
     with st.expander("Details: what these figures cover and how each line was counted"):
         # The same figures as tables, each with its status in the same cell (they can be saved as CSV).
