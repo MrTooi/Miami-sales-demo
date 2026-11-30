@@ -1,0 +1,266 @@
+"""The QuickBooks results in MargenX's look (the design touch-up): every shop sees its own numbers in the polished
+screen, and nothing on it makes an unfinished figure look final.
+
+- Green only for a Complete figure above $0, red only for a Complete figure below $0; a figure that needs a check
+  stays in ink beside its "Needs a check" chip.
+- Every figure that isn't final has its status and what's held beside it (plan v7), on the card or the row itself.
+- Customers: the top 5, then "See more (N)".
+- A job that needs a check has "What's wrong?", listing that job's own reasons, and where each can be fixed: an open
+  question in MargenX ("You can fix this here", with a link to the questions), or QuickBooks.
+- Every value from a file reaches the page escaped.
+
+Made-up figures only: every customer and job here is fictional.
+"""
+import re
+import sys
+import unittest
+from decimal import Decimal as D
+from html import escape
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import quickbooks_figures as qf  # noqa: E402
+import quickbooks_questions as qq  # noqa: E402
+import quickbooks_results as qr  # noqa: E402
+
+
+def done(amount) -> qf.Figure:
+    return qf.Figure(D(amount), ())
+
+
+def held(amount, row=7, held_amount="50", reason="Row 7 (50.00) is a cost, but whether it's a job cost or overhead "
+                                                   "isn't known yet.", kind="") -> qf.Figure:
+    return qf.Figure(D(amount), (qf.Hold(row, None if held_amount is None else D(held_amount), reason, kind=kind),))
+
+
+def group(sales, costs, profit) -> dict:
+    return {"sales": sales, "job_costs": costs, "profit_after_job_costs": profit}
+
+
+def figures(customers=None, jobs=None, company=None, jobs_on=False, coverage=qf.CONFIRMED,
+            job_costs=qf.JOB_COSTS_ON_JOBS) -> qf.Figures:
+    company = company or {"sales": done("1000"), "job_costs": done("400"), "profit_after_job_costs": done("600"),
+                          "overhead": done("100"), "other": done("0"), "after_overhead": done("500")}
+    return qf.Figures(scope="Made-up scope.", jobs_on=jobs_on, company=company, customers=customers or {},
+                      jobs=jobs or {}, resolutions=(), warnings=(), coverage=coverage, job_costs=job_costs)
+
+
+def value_class(html: str, label: str) -> str:
+    return re.search(rf'<div class="l">{re.escape(label)}</div><div class="v ([^"]*)">', html).group(1)
+
+
+class ColourTests(unittest.TestCase):
+    def test_green_and_red_only_for_complete_figures(self):
+        self.assertEqual("pos", qr.tone(done("10")))
+        self.assertEqual("neg", qr.tone(done("-10")))
+        self.assertEqual("", qr.tone(done("0")))
+        # A figure that needs a check is never coloured, whichever way it points.
+        self.assertEqual("", qr.tone(held("10")))
+        self.assertEqual("", qr.tone(held("-10")))
+
+    def test_the_cards_colour_only_complete_profit(self):
+        complete = qr._metric_cards(figures())
+        self.assertEqual("pos", value_class(complete, "Profit after job costs"))
+        self.assertEqual("pos", value_class(complete, "Profit margin"))
+        unfinished = figures(company={"sales": held("1000"), "job_costs": done("400"),
+                                      "profit_after_job_costs": held("600"), "overhead": done("0"),
+                                      "other": done("0"), "after_overhead": held("600")})
+        html = qr._metric_cards(unfinished)
+        self.assertEqual("", value_class(html, "Profit after job costs"))
+        self.assertEqual("", value_class(html, "Profit margin"))
+        self.assertIn('<div class="v ">60% so far</div>', html)  # 600 / 1000, and not final
+        loss = figures(company={"sales": done("1000"), "job_costs": done("1400"), "profit_after_job_costs": done("-400"),
+                                "overhead": done("0"), "other": done("0"), "after_overhead": done("-400")})
+        self.assertEqual("neg", value_class(qr._metric_cards(loss), "Profit after job costs"))
+        loss_so_far = figures(company={**loss.company, "profit_after_job_costs": held("-400")})
+        self.assertEqual("", value_class(qr._metric_cards(loss_so_far), "Profit after job costs"))
+
+    def test_rows_colour_only_complete_profit(self):
+        customers = {"Up (fictional)": group(done("100"), done("40"), done("60")),
+                     "Down (fictional)": group(done("100"), done("140"), done("-40")),
+                     "Down so far (fictional)": group(done("100"), held("140"), held("-40"))}
+        html = qr._customers(figures(customers), ())
+        rows = dict(re.findall(r'<div class="n">([^<]*)<span.*?<div class="lft ([^"]*)">', html))
+        self.assertEqual({"Up (fictional)": "pos", "Down (fictional)": "neg", "Down so far (fictional)": ""}, rows)
+        jobs = {("C (fictional)", "Up"): group(done("100"), done("40"), done("60")),
+                ("C (fictional)", "Down"): group(done("100"), done("140"), done("-40")),
+                ("C (fictional)", "Maybe"): group(done("100"), held("140"), held("-40"))}
+        html = qr._jobs(figures(jobs=jobs, jobs_on=True), ())
+        found = dict(re.findall(r'<div class="w">([^<]*)<span.*?<div class="a ([^"]*)">', html))
+        self.assertEqual({"Up": "pos", "Down": "neg", "Maybe": ""}, found)
+        self.assertIn('<span class="mx-dot provisional"></span><div class="w">Maybe', html)  # never the loss dot
+
+    def test_only_complete_losses_count_as_losing_money(self):
+        customers = {"Down (fictional)": group(done("100"), done("140"), done("-40")),
+                     "Maybe (fictional)": group(done("100"), held("140"), held("-40")),
+                     "Up (fictional)": group(done("100"), done("40"), done("60"))}
+        html = qr._metric_cards(figures(customers))
+        self.assertIn('<div class="l">Customers losing money</div><div class="v neg">1 of 2</div>'
+                      '<div class="s">customers with Complete figures · 1 more may have lost money, still needs a '
+                      'check</div>', html)
+        attention = qr._attention(figures(customers))
+        self.assertIn("Down (fictional) lost $40.00 after job costs", attention)
+        self.assertNotIn("Maybe (fictional) lost", attention)
+
+
+class StatusBesideEveryFigureTests(unittest.TestCase):
+    def test_status_comes_word_for_word_from_cell(self):
+        self.assertEqual((True, ""), qr.status(done("10")))
+        figure = held("10")
+        self.assertEqual((False, "$50.00 held"), qr.status(figure))
+        self.assertEqual(qr.cell(figure), f"$10.00 · {qr.NOT_FINAL} ($50.00 held)")
+
+    def test_every_card_that_isnt_final_says_so_with_what_is_held(self):
+        unfinished = figures(company={"sales": held("1000", held_amount="25"), "job_costs": done("400"),
+                                      "profit_after_job_costs": held("600", held_amount="75"),
+                                      "overhead": held("0", held_amount=None), "other": done("0"),
+                                      "after_overhead": held("600", held_amount="75")})
+        html = qr._metric_cards(unfinished)
+        self.assertIn('<div class="l">Sales</div><div class="v ">$1,000.00</div><div class="st"><span class="mx-chip">'
+                      'Needs a check</span> $25.00 held</div>', html)
+        self.assertIn('<div class="l">Profit after job costs</div><div class="v ">$600.00</div><div class="st">'
+                      '<span class="mx-chip">Needs a check</span> $75.00 held</div>', html)
+        # Behind the ⓘ: overhead, other items and the profit after them, each with its own status.
+        tip = re.search(r'<span class="mx-tip" role="tooltip">(.*?)</span></span></div>', html).group(1)
+        self.assertIn('Overhead<span class="ts"><span class="mx-chip">Needs a check</span> 1 line of unknown amount '
+                      'held</span>', tip)
+        self.assertIn('Other income and expenses<span class="ts"><span class="mx-chip ok">Complete</span>', tip)
+        self.assertIn('Profit after overhead and other items<span class="ts"><span class="mx-chip">Needs a check'
+                      '</span> $75.00 held</span>', tip)
+        # Hover, keyboard focus and a tap all open it; the title says the same in plain text.
+        self.assertIn('<span class="mx-i" tabindex="0" role="button"', html)
+        self.assertIn('title="After overhead and other items Overhead Needs a check 1 line of unknown amount held',
+                      html)
+
+    def test_every_row_that_isnt_final_says_so_with_what_is_held(self):
+        customers = {"A (fictional)": group(held("100", held_amount="30"), done("40"), held("60", held_amount="30")),
+                     "B (fictional)": group(done("100"), done("40"), held("60", held_amount=None))}
+        html = qr._customers(figures(customers), ())
+        self.assertIn('<div class="mx-sub">Sales and profit: Needs a check ($30.00 held)</div>', html)
+        self.assertIn('<div class="mx-sub">Profit after job costs: Needs a check (1 line of unknown amount held)</div>',
+                      html)
+        self.assertIn('<div class="mg ">60% so far</div>', html)
+        jobs = {("C (fictional)", "Deck"): group(done("100"), held("40", held_amount="40"), held("60", held_amount="40"))}
+        html = qr._jobs(figures(jobs=jobs, jobs_on=True), ())
+        self.assertIn('<div class="mx-sub">Profit after job costs: Needs a check ($40.00 held)</div>', html)
+        self.assertIn("60% margin so far", html)
+        # The breakdown inside the row gives each figure its own status.
+        self.assertIn('<td>Job costs<span class="ts"><span class="mx-chip">Needs a check</span> $40.00 held</span>',
+                      html)
+
+    def test_a_complete_row_has_no_needs_a_check_and_no_whats_wrong(self):
+        html = qr._customers(figures({"A (fictional)": group(done("100"), done("40"), done("60"))}), ())
+        self.assertNotIn("Needs a check", html)
+        self.assertNotIn("What's wrong", html)
+        self.assertIn('<div class="mg pos">60%</div>', html)
+
+    def test_margin_is_a_dash_when_sales_are_zero_or_less(self):
+        self.assertEqual(("—", True), qr.margin(done("0"), done("-50")))
+        self.assertEqual(("—", False), qr.margin(held("-10"), done("-50")))
+        self.assertEqual(("33%", True), qr.margin(done("3"), done("1")))  # rounded as marginx_insights.percent
+        self.assertEqual(("67% so far", False), qr.margin(done("3"), held("2")))
+
+
+class TopFiveTests(unittest.TestCase):
+    def test_five_customers_then_see_more(self):
+        customers = {f"Customer {n} (fictional)": group(done("100"), done(str(n)), done(str(100 - n)))
+                     for n in range(1, 9)}
+        html = qr._customers(figures(customers), ())
+        before, _, rest = html.partition('<details class="mx-more">')
+        self.assertEqual(5, before.count('<details class="mx-d">'))
+        self.assertEqual(3, rest.count('<details class="mx-d">'))
+        self.assertIn('<summary><span class="more">See more (3)</span>', html)
+        # By what they leave you: the most first.
+        self.assertLess(before.index("Customer 1 (fictional)"), before.index("Customer 5 (fictional)"))
+        self.assertIn("Customer 8 (fictional)", rest)
+
+    def test_five_or_fewer_have_no_see_more(self):
+        customers = {f"Customer {n} (fictional)": group(done("100"), done("1"), done("99")) for n in range(5)}
+        self.assertNotIn("See more", qr._customers(figures(customers), ()))
+
+
+class WhatsWrongTests(unittest.TestCase):
+    def jobs(self):
+        deck = group(done("500"), held("300", row=12, held_amount="120",
+                                       reason="Row 12 (120.00) is a cost, but whether it's a job cost or overhead "
+                                              "isn't known yet."),
+                     held("200", row=12, held_amount="120", reason="Row 12 (120.00) is a cost, but whether it's a "
+                                                                    "job cost or overhead isn't known yet."))
+        roof = group(held("900", row=30, held_amount="900", reason="Row 30 (900.00) is money received or moved, so "
+                                                                     "MargenX never counts it (AGENTS.md rule 4)."),
+                     done("100"), held("800", row=30, held_amount="900", reason="Row 30 (900.00) is money received or "
+                                                                                 "moved, so MargenX never counts it "
+                                                                                 "(AGENTS.md rule 4)."))
+        fence = group(done("100"), done("40"), done("60"))
+        return {("C (fictional)", "Deck"): deck, ("D (fictional)", "Roof"): roof, ("E (fictional)", "Fence"): fence}
+
+    def test_each_job_lists_its_own_reasons_once_with_the_amount_held(self):
+        jobs = self.jobs()
+        self.assertEqual([("$120.00 held · Row 12 is a cost, but whether it's a job cost or overhead isn't known yet.",
+                           qr.QUICKBOOKS)], qr.own_reasons(jobs[("C (fictional)", "Deck")]))
+        html = qr._jobs(figures(jobs=jobs, jobs_on=True), ())
+        blocks = dict(re.findall(r'<div class="w">([^<]*)<span.*?</summary>(.*?)</details>', html))
+        self.assertIn("Row 12 is a cost", blocks["Deck"])
+        self.assertNotIn("Row 30", blocks["Deck"])  # another job's reason is never listed here
+        self.assertIn("$900.00 held · Row 30 is money received or moved, so MargenX never counts it.", blocks["Roof"])
+        self.assertNotIn("AGENTS.md", blocks["Roof"])  # the rule code stays in small print elsewhere
+        self.assertNotIn("What's wrong", blocks["Fence"])  # a Complete job has nothing wrong
+        self.assertEqual(2, html.count('<span class="mx-wrong">What\'s wrong?</span>'))
+
+    def test_a_reason_an_open_question_can_clear_points_to_that_question(self):
+        jobs = self.jobs()
+        line = qq.Question(key="line:12", kind=qq.LINE, number=1, total=1, title="t", details=(), small_print="",
+                           choices=(), row=12)
+        html = qr._jobs(figures(jobs=jobs, jobs_on=True), (line,))
+        deck = re.search(r'<div class="w">Deck<span.*?</summary>(.*?)</details>', html).group(1)
+        self.assertIn(f'<b class="fixh">{qr.FIX_HERE}</b>', deck)
+        self.assertIn(f'<a href="#{qr.QUESTIONS_ANCHOR}">Go to the questions ↑</a>', deck)
+        self.assertNotIn(escape(qr.FIX_QUICKBOOKS), deck)
+        # Money received or moved is never a question: only QuickBooks can change it.
+        roof = re.search(r'<div class="w">Roof<span.*?</summary>(.*?)</details>', html).group(1)
+        self.assertIn(escape(qr.FIX_QUICKBOOKS), roof)
+        self.assertNotIn(qr.FIX_HERE, roof)
+
+    def test_where_each_kind_of_reason_is_fixed(self):
+        def question(kind, **kw):
+            return qq.Question(key=kind, kind=kind, number=1, total=1, title="t", details=(), small_print="",
+                               choices=(), **kw)
+        coverage = qf.Hold(None, None, qf.COVERAGE_NOT_YET, kind=qf.COVERAGE_HOLD)
+        self.assertEqual(qr.HERE, qr.fix_for(coverage, (question(qq.COVERAGE),)))
+        self.assertEqual(qr.QUICKBOOKS, qr.fix_for(qf.Hold(None, None, qf.COVERAGE_SAID_MISSING,
+                                                           kind=qf.COVERAGE_HOLD), ()))
+        job_costs = qf.Hold(None, None, "not confirmed", kind=qf.JOB_COSTS_HOLD)
+        self.assertEqual(qr.HERE, qr.fix_for(job_costs, (question(qq.JOB_COSTS),)))
+        self.assertEqual(qr.QUICKBOOKS, qr.fix_for(job_costs, ()))  # "some in overhead": move them in QuickBooks
+        account = question(qq.ACCOUNT, entries=((12, "10/01/2026", "", "x", "120.00"),))
+        self.assertEqual(qr.HERE, qr.fix_for(qf.Hold(12, D("120"), "r"), (account,)))
+        self.assertEqual(qr.QUICKBOOKS, qr.fix_for(qf.Hold(13, D("120"), "r"), (account,)))
+        self.assertEqual(qr.HERE, qr.fix_for(qf.Hold(None, None, qf.NO_FILTER_YET), (question(qq.NO_FILTER),)))
+        self.assertEqual(qr.SECOND_REPORT, qr.fix_for(qf.Hold(None, None, qf.ONE_REPORT), ()))
+        no_costs = qf.Hold(None, None, "no job costs", kind=qf.NO_JOB_COSTS_HOLD)
+        self.assertEqual(qr.HERE, qr.fix_for(no_costs, (account,)))
+        self.assertEqual(qr.QUICKBOOKS, qr.fix_for(no_costs, ()))
+        # A line of the second report is fixed in QuickBooks: MargenX asks nothing about it.
+        self.assertEqual(qr.QUICKBOOKS, qr.fix_for(qf.Hold(12, D("1"), "r", report="Sales by Customer Detail"),
+                                                   (question(qq.LINE, row=12),)))
+
+
+class EscapingTests(unittest.TestCase):
+    def test_names_and_reasons_from_a_file_are_escaped(self):
+        name, job = "<script>alert(1)</script> (fictional)", "<img src=x onerror=alert(1)>"
+        reason = "Row 9 (10.00) says <b>bold</b>."
+        customers = {name: group(held("100", row=9, held_amount="10", reason=reason), done("40"),
+                                 held("60", row=9, held_amount="10", reason=reason))}
+        jobs = {(name, job): customers[name]}
+        f = figures(customers, jobs, jobs_on=True)
+        html = qr._customers(f, ()) + qr._jobs(f, ()) + qr._attention(f) + qr._metric_cards(f)
+        for raw in ("<script>", "<img", "<b>bold</b>"):
+            self.assertNotIn(raw, html)
+        self.assertIn(escape(name), html)
+        self.assertIn(escape(job), html)
+        self.assertIn("says &lt;b&gt;bold&lt;/b&gt;", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

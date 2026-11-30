@@ -202,8 +202,11 @@ def screen_problems(html: str, want: shops.Answer, seed) -> list[str]:
             continue
         share = shops.shown_percent(expected.contribution, expected.sales)
         margin = "—" if share is None else f"{share}%" + ("" if expected.status == "complete" else " so far")
+        # Green only for a complete figure above $0 (the design touch-up): never for one that needs a check.
+        good = " pos" if expected.status == "complete" and expected.contribution > 0 else ""
         text = (f'<div>{shops.shown_money(expected.sales)}</div>'
-                f'<div class="lft">{shops.shown_money(expected.contribution)}</div><div class="mg">{margin}</div>')
+                f'<div class="lft{good}">{shops.shown_money(expected.contribution)}</div>'
+                f'<div class="mg{good}">{margin}</div>')
         if text not in block:
             found.append(f"seed {seed}: on screen, customer {name}: expected {text!r}")
         if ('<small class="chk">Needs a check</small>' in block) != (expected.status == "provisional"):

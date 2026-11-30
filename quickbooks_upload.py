@@ -177,6 +177,8 @@ def show(found: Sorted, results_area, *, key: str) -> tuple[bool, set[str]]:
             st.info("Your results appear here once every file below can be read (the reason is under each file).")
             return False, set()
         check = qc.cross_check(report, sales) if sales is not None else None
+        # Where a "What's wrong?" panel's "Go to the questions" link lands (a fixed id, nothing from the file).
+        ui._html(f'<div id="{qresults.QUESTIONS_ANCHOR}"></div>')
         answers = qscreens.question_screen(report, check, key=key)
         st.divider()
         qresults.results_screen(report, answers, check)

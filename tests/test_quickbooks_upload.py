@@ -79,8 +79,8 @@ def shown(value: str) -> str:
 
 
 def everything(at) -> str:
-    elements = [*at.markdown, *at.subheader, *at.caption, *at.info, *at.warning, *at.error, *at.success, *at.text]
-    return " | ".join(shown(e.value) for e in elements)
+    """Every message on the page as text, the results' cards included (their HTML read as a person reads it)."""
+    return fx.page_text(at) + " | " + " | ".join(shown(e.value) for e in at.text)
 
 
 def titles(at) -> list[str]:
@@ -132,18 +132,19 @@ class PageTests(unittest.TestCase):
         self.assertEqual("Do you use sub-customers in QuickBooks for jobs?", titles(at)[0])
         self.assertIn("**Question 1 of 5**", text)  # jobs, two accounts, coverage, job costs
         self.assertIsNone(answer_radio(at).value)  # nothing pre-selected
-        headline = titles(at)[-1]
+        headline = fx.headline(at)
         self.assertTrue(headline.startswith("After job costs, Biscayne Landscaping (fictional)"), headline)
         self.assertIn("isn't final yet", headline)
         # Nothing is final before the owner confirms the file's coverage, not even sales.
         self.assertEqual("$5,500.00 · Needs a check (missing amount unknown)", company(at)["Sales"])
         self.assertNotIn("This file can't be read", text)
-        self.assertNotIn("Here's where your money was made", text)  # the plain-list results never show
+        self.assertNotIn("Left after job costs", text)  # the plain-list results never show
         steps = next(m.value for m in at.markdown if m.value.startswith('<div class="mx-nav-l">'))
         self.assertIn('<div class="mx-nav on"><div class="n">2</div>', steps)  # questions still open
+        # A bare "$" in Markdown starts a math formula. The results' cards are HTML blocks, which Markdown never reads.
         bare = [e.value for e in (*at.markdown, *at.subheader, *at.caption, *at.info, *at.error, *at.success)
-                if re.search(r"(?<!\\)\$", e.value)]
-        self.assertEqual([], bare)  # a bare "$" starts a math formula
+                if re.search(r"(?<!\\)\$", e.value) and not e.value.startswith("<")]
+        self.assertEqual([], bare)
 
     def test_with_the_cross_check_every_answer_makes_the_figures_final(self):
         at = page({"pnl.xlsx": made_up_pnl(), "sbcd.xlsx": made_up_sbcd()})
@@ -166,7 +167,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("No questions left.", text)
         self.assertIn("Coverage confirmed by you for this file.", text)
         self.assertIn("Job costs confirmed by you for this file.", text)
-        headline = titles(at)[-1]
+        headline = fx.headline(at)
         self.assertTrue(headline.endswith("the business made $2,400.00. This figure is Complete for this report."),
                         headline)
         self.assertIn("The required checks and confirmations are complete for this report.", text)
@@ -242,10 +243,14 @@ class PageTests(unittest.TestCase):
         self.assertIn("Here's where your money was made", text)
         self.assertEqual([], [r for r in at.radio if r.label == "Your answer"])
 
-    def test_the_trial_still_has_no_upload_box(self):
-        # Trial uploads stay off (#137): the page's own switch, unchanged by this PR.
+    def test_the_trial_never_reaches_the_samples_or_the_laptop_upload_box(self):
+        # The website trial stops before the samples and the laptop's upload box (Alex, 2026-11-30: no example shops
+        # on the website); its own two boxes come only after consent (_trial_uploads). Shown on screen in
+        # test_trial_uploads.TrialPagePieces.
         source = PAGE.read_text(encoding="utf-8")
-        self.assertIn("use_samples = True if TRIAL else st.toggle(", source)
+        trial_stop = source.index("    if TRIAL:\n        # The website trial never shows the made-up example shops")
+        self.assertIn("st.stop()", source[trial_stop:source.index("use_samples = st.toggle(")])
+        self.assertLess(trial_stop, source.index("use_samples = st.toggle("))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import unittest
+from html import escape
 from unittest import mock
 
 import job_intake as ji
@@ -140,6 +141,63 @@ class HeadlineTests(unittest.TestCase):
         self.assertIn("Some jobs still need a check, so this may be too high.", html)
 
 
+class DesignTests(unittest.TestCase):
+    """The design touch-up: the after-costs line behind an ⓘ, attention folded away, top 5 customers, and a visible
+    "What's wrong?" on every job that needs a check."""
+
+    def demo(self):
+        return render(report_from((SAMPLES / "demo_sign_shop_invoices.csv").read_bytes(),
+                                  (SAMPLES / "demo_sign_shop_costs.csv").read_bytes()))
+
+    def test_the_after_costs_line_is_behind_the_info_icon_on_its_card(self):
+        html = self.demo()
+        self.assertNotIn('class="mx-after"', html)  # no separate strip
+        left = html[html.index('<div class="l">Left after job costs</div>'):html.index('<div class="l">Profit margin')]
+        self.assertIn('<span class="mx-i" tabindex="0" role="button"', left)  # hover, keyboard and tap
+        self.assertIn("these files leave <b>$1,640</b>, a 15% margin on all sales", left)
+        self.assertIn('title="After the $2,000 of costs not tied to any job', left)  # plain-text fallback
+
+    def test_no_after_costs_line_means_no_icon(self):
+        html = render(report_from(b"Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\n",
+                                  b"Bill,Date,Vendor,Job,Type,Amount\n" + COMPLETE_J1))
+        self.assertNotIn('class="mx-i"', html)
+
+    def test_attention_is_a_dropdown_with_its_count(self):
+        html = self.demo()
+        self.assertRegex(html, r'<details class="mx-card mx-attn"><summary><div class="h">What needs your attention \((\d+)\)')
+        count = int(re.search(r"What needs your attention \((\d+)\)", html).group(1))
+        attention = html[html.index("mx-attn"):html.index("</details>", html.index("mx-attn"))]
+        self.assertEqual(count, attention.count('<div class="mx-item">'))
+
+    def test_customers_show_five_then_see_more(self):
+        invoices = b"Invoice,Date,Customer,Job,Amount\n" + b"".join(
+            f"I-{n},10/01/2026,C{n},J-{n},{100 + n}.00\n".encode() for n in range(1, 8))
+        costs = b"Bill,Date,Vendor,Job,Type,Amount\n" + b"".join(
+            f"B-{n},10/01/2026,Crew,J-{n},Labor,20.00\nM-{n},10/01/2026,Paper,J-{n},Materials,30.00\n".encode()
+            for n in range(1, 8))
+        html = render(report_from(invoices, costs))
+        customers = html[html.index("Customers, by what they leave you"):]
+        before, _, rest = customers.partition('<details class="mx-more">')
+        self.assertEqual(5, before.count('<details class="mx-d">'))
+        self.assertIn("See more (2)", rest)
+        self.assertEqual(2, rest.split("</details></div>")[0].count('<div class="mx-row'))
+
+    def test_a_job_that_needs_a_check_says_whats_wrong(self):
+        html = render(report_from(b"Invoice,Date,Customer,Job,Amount\nI-1,10/01/2026,A,J-1,100.00\n"
+                                  b"I-2,10/01/2026,A,J-2,100.00\n",
+                                  b"Bill,Date,Vendor,Job,Type,Amount\nB-9,10/01/2026,Crew,J-1,Labor,20.00\n"
+                                  b"B-3,10/01/2026,Crew,J-2,Labor,20.00\nB-4,10/01/2026,Paper,J-2,Materials,30.00\n"))
+        jobs = html[html.index("<h3>Jobs"):]
+        j1 = jobs[jobs.index("· J-1</small>"):]
+        j1 = j1[:j1.index("</details>")]
+        self.assertIn('<span class="mx-wrong">What\'s wrong?</span>', j1)
+        self.assertIn('<div class="wrong"><b>What\'s wrong</b><div class="why">No materials or outsourced work recorded.',
+                      j1)
+        self.assertIn(escape(ui.DEMO_FIX), j1)
+        j2 = jobs[jobs.index("· J-2</small>"):]
+        self.assertNotIn("What's wrong", j2[:j2.index("</details>")])  # a complete job has nothing wrong
+
+
 class AppFrameTests(unittest.TestCase):
     def frame(self, fn, *args):
         out = []
@@ -172,7 +230,7 @@ class AppFrameTests(unittest.TestCase):
     def test_a_phone_still_says_which_jobs_need_a_check(self):
         # The status column moves under the job name on a narrow screen; it is never hidden.
         self.assertNotIn(".tagc{display:none}", ui._CSS)
-        self.assertIn(".mx-job .tagc{grid-column:2;grid-row:2}", ui._CSS)
+        self.assertIn(".mx-job .tagc{grid-column:2;grid-row:2;", ui._CSS)
 
     def test_end_session_stays_in_reach_while_scrolling_on_a_laptop(self):
         self.assertIn('@media(min-width:701px){[data-testid="stLayoutWrapper"]:has(>.st-key-mx-bar)'
@@ -266,7 +324,8 @@ class SafetyTests(unittest.TestCase):
                                   (SAMPLES / "demo_contractor_costs.csv").read_bytes()))
         self.assertIn('<div class="mx-row head"><div class="n">Customer</div><div>Sales</div>'
                       '<div>Left after job costs</div><div>Margin</div></div>', html)
-        self.assertIn('<div>$33,600</div><div class="lft">$1,900</div><div class="mg">6%</div>', html)  # Ocean View
+        self.assertIn('<div>$33,600</div><div class="lft pos">$1,900</div><div class="mg pos">6%</div>', html)  # Ocean View
+        # Green only for a complete figure: Kendall Pediatrics (below) still needs a check, so its figures stay in ink.
         self.assertIn('<div>$6,300</div><div class="lft">$3,200</div><div class="mg">51% so far</div>', html)
         self.assertIn('<small class="chk">Needs a check</small>', html)  # Kendall Pediatrics, no labor cost
         self.assertIn('<div class="mx-row loss">', html)  # Gomez Family lost $650
