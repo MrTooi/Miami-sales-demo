@@ -17,8 +17,9 @@ Sales by Customer Detail to check the sales) goes to the QuickBooks flow (quickb
 which refuses any QuickBooks look-alike.
 
 In the website trial (trial_access, issue #131), only the invited person gets in and the page
-checks their login itself. The made-up samples are shown as everywhere. **Uploads (the uploads PR, plan
-v7):** under its launcher, the trial also offers "Use my own QuickBooks report": the consent button grants
+checks their login itself. The trial never shows the made-up example shops: it is for the invited shop's own
+numbers. **Uploads (the uploads PR, plan v7):** under its launcher, the trial offers "Use my own QuickBooks
+report": the consent button grants
 consent to this tab's own session only (trial_access.TrialState.grant), and only then does this session show
 the two upload boxes. Only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by Customer
 Detail) is read; every uploaded file is checked first (upload_limits); reading it happens inside the one
@@ -176,7 +177,7 @@ if ended:
             st.success("Your session was ended and any file you added was cleared from MargenX. You can start "
                        "again below, or press **Log out** when you're done.")
         elif ended == "trial":
-            # The trial reads no uploaded file (samples only), so there is no file to talk about.
+            # Only a session that never had a file ends this way (a trial with files ends through the gate: "recycled").
             st.success("Session ended. Your answers and results were cleared from this session. You can start "
                        "again below, or press **Log out** when you're done.")
         elif ended == "released":
@@ -192,6 +193,9 @@ if ended:
         # message. A fixed line of script, nothing from any file.
         st.html('<script>document.querySelector(\'[data-testid="stMain"]\')?.scrollTo(0, 0)</script>',
                 unsafe_allow_javascript=True)
+TRIAL_EMPTY = "Add your QuickBooks reports above to see where your money is made."
+
+
 def _consent_card() -> None:
     """The website trial's consent (uploads plan v7). The button asks the trial state to grant consent to
     this session; it is granted only while this tab's live connection is the only one in the process."""
@@ -205,8 +209,7 @@ def _consent_card() -> None:
             elif granted == "tabs":
                 st.warning("Close your other MargenX tabs first, then click again.")
             else:
-                st.warning("MargenX can't take your report right now. Press **End session** and try again, or use "
-                           "the made-up samples.")
+                st.warning("MargenX can't take your report right now. Press **End session** and try again.")
 
 
 def _trial_uploads() -> None:
@@ -229,6 +232,7 @@ def _trial_uploads() -> None:
     if not chosen:
         ui.step_heading(1, "Add your reports", "QuickBooks Online's Profit and Loss Detail as one Excel file, and "
                         "optionally its Sales by Customer Detail for the same dates.")
+        ui.empty_state(TRIAL_EMPTY)
         with nav.container():
             ui.steps(1)
         st.stop()
@@ -295,12 +299,16 @@ with main:
 
     if CONSENTED:
         _trial_uploads()  # this session's own files: everything happens there, then the run stops
-    if TRIAL and ta.STATE.control is not None:
-        _consent_card()
+    if TRIAL:
+        # The website trial never shows the made-up example shops: before consent, the consent card (or, on a copy
+        # that can't take reports, the note above), and nothing else.
+        if ta.STATE.control is not None:
+            _consent_card()
+        with nav.container():
+            ui.steps(1)
+        st.stop()
 
-    # The trial shows the samples (below) until this tab's consent is granted: then _trial_uploads() takes over.
-    use_samples = True if TRIAL else st.toggle("Try it with the made-up sample files", value=not PILOT,
-                                               key=f"samples-{session}")
+    use_samples = st.toggle("Try it with the made-up sample files", value=not PILOT, key=f"samples-{session}")
     files: list[tuple[str, bytes]] = []
     slots = None  # the "Sales report / Cost report" status under the upload area
     if use_samples:

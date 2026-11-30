@@ -152,8 +152,8 @@ CLOSED_INVITE = "closed@margenx.invalid"
 GATE_HEADER = b"x-margenx-gate"
 CLOSED_MESSAGE = "This MargenX trial copy is closed."
 SAMPLES_ONLY_NOTE = (
-    "This trial shows MargenX with made-up sample files for now. Reading your own QuickBooks report isn't "
-    "finished yet, so there's no upload box: you'll be told when it's ready."
+    "This copy of MargenX can't take your QuickBooks reports yet, so there's no upload box for now: you'll be told "
+    "when it's ready."
 )
 # The trial's consent (uploads plan v7; the terms draft, section 5, says the same). The button grants it to this
 # tab's own session only.
@@ -164,8 +164,8 @@ TRIAL_CONSENT_TEXT = (
     "closing or reloading this tab, a dropped connection, or the end of the trial clears it from MargenX. I won't "
     "add bank or card details, tax ID numbers or individual payroll records."
 )
-OWN_FILES_NOTE = ("Try MargenX with the made-up samples below, or with your own QuickBooks report (the card below). "
-                  "Use one MargenX tab at a time.")
+OWN_FILES_NOTE = ("Add your own QuickBooks reports with the card below to see where your money is made. Use one "
+                  "MargenX tab at a time.")
 QUICKBOOKS_ONLY = ("MargenX's trial reads only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by "
                    "Customer Detail), exported to Excel. This file isn't one of those, so it wasn't read. Remove it, "
                    "and follow the export steps in your guide.")
