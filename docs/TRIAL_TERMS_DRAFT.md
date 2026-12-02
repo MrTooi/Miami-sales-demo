@@ -2,7 +2,7 @@
 
 **Status: a draft for Alex and a lawyer. Not legal advice, and not in use.** It follows the plan's topics (lean v1.2, section 7). Alex approves the final text in writing; a lawyer reviewing it once before the first trial is recommended (#131, section 8, item 9). The shop's named person accepts it **before** access is switched on. It replaces the sit-down pilot agreement for the website trial only.
 
-**It can't be used until all of these are true:** the trial-uploads PR is merged and every release check has passed (`docs/TRIAL_RELEASE_CHECKS.md`); Render's written answer on retention is in (plan section 3.4); and the blanks below are filled in. Until then, the trial shows made-up samples only.
+**It can't be used until all of these are true:** the trial-uploads PR is merged and every release check has passed (`docs/TRIAL_RELEASE_CHECKS.md`); Render's written answer on retention is in (plan section 3.4); and the blanks below are filled in. Until then, no shop's real file is used: only made-up files, on the operator-only copy.
 
 **Blanks Alex fills in:** `[PROVIDER]` (Alex, or a company), `[STATE]` (whose law applies), `[SUPPORT CONTACT]` and `[REPLY TIME]` (the support reply time Alex can really keep: #131, section 8, item 10), `[INCIDENT NOTICE TIME]`, `[SHOP]`, `[NAMED PERSON]`, `[START DATE]`, `[CLOSEOUT DATE AND TIME, MIAMI]`.
 

@@ -28,7 +28,10 @@
 - Nothing changes on the copy. No deploys. If something must change, stop first.
 - **`recycled: ...` lines in Render's log are normal** (uploads PR): each one is a session ending (End session, Log out, a closed tab, a Wi-Fi drop) and MargenX starting fresh. Lines ending `every earlier login must log in again` mean MargenX ended unexpectedly or took too long: the shop sees **Log in again**. Note the time privately; if it happens more than once, ask the shop how it went.
 - **If the log says `stopped: ... waiting for the host's stop`** (the tunnel stopped, or MargenX ended unexpectedly too often), the copy is down and won't come back by itself. Treat it as an early end (section E), then tell the shop. Restarting it for the same shop needs the restart check (`docs/TRIAL_DEPLOYMENT.md`, section 7, step 4) and your yes again.
-- Answer questions without ever asking for a financial file.
+- Answer questions without ever asking for a financial file. Three common ones:
+  - **"MargenX may already be open in another tab":** that tab can't connect while another tab holds the consent. Close it, or press **End session** in the other tab.
+  - **Fix it / Got it:** Fix it opens the question behind a line. Got it only marks a lost-money line as reviewed, and changes no figure.
+  - **The desired profit margin (%)** only colours margins below it red. It changes no figure, and End session resets it to 30.
 - Hold the follow-up meeting **before** the closeout if it uses the results screen.
 
 ## E. At the closeout, an early end, or an emergency (always the same)
