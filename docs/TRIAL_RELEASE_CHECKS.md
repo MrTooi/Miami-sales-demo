@@ -141,7 +141,12 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
 **Uploads PR:**
 - **Markers:** upload the made-up file whose **name** and **contents** carry unique marker text: once successfully (its results may show the content marker: that's the person's own result), once refused (no consent, by replay), once broken. Then search **every** log and diagnostic we can see (Render's logs and events for the whole run, Cloudflare's logs for the hostname, the launcher's lines): **neither marker appears anywhere.** The unit tests also cover a forced failure in storage and in reading.
 - **Memory and timing on the 2 GB copy (the caps are provisional until this):** MargenX's memory at start, idle, and while reading the largest made-up file twice (both boxes); the time that reading takes. Record them on the uploads PR. Only then may an address-space limit be set, at a value the whole image starts and works under.
-- **Core dumps off:** in the Shell, `cat /proc/$(pgrep -f "streamlit run" | head -1)/limits | grep core` shows 0.
+- **Core dumps off:** in the Shell (the image has no `pgrep`, so this finds MargenX through `/proc`):
+  ```
+  python -c "import os;[print(p, open(f\"/proc/{p}/limits\").read().split(\"Max core file size\")[1].split(chr(10))[0].strip()) for p in os.listdir(\"/proc\") if p.isdigit() and b\"streamlit\x00run\" in open(f\"/proc/{p}/cmdline\",\"rb\").read()]"
+  ```
+  It prints MargenX's process number, then its core-file limits: both must be **0** (`0 0 bytes`). The same process number is the one `kill -9` uses in "The way back in" below.
+- **No swap (the evidence for keeping Render's standard terms):** in the Shell, `cat /proc/swaps` and `grep -i swaptotal /proc/meminfo`. **Pass:** `/proc/swaps` shows only its header line (no swap file or partition), and `SwapTotal: 0 kB`. These show the swap the kernel reports to the copy, which the copy itself can't switch on. With none, the kernel has no swap disk to write MargenX's memory to, uploaded files included. This holds for what the copy can see at that moment; Render's written answer covers the rest of its platform. **If any swap appears,** record it word for word on the uploads PR and tell Alex before real files are considered: his decision to keep Render's standard terms relies on no swap.
 - **The way back in:** after an unexplained restart (in the Shell, `kill -9` MargenX's process), a reload shows "Your MargenX session was ended" with **Log in again**; pressing it leads to Cloudflare's login and a fresh code, and then back in (if refused right away, wait 30 s).
 
 ## How the results are recorded
