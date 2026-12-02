@@ -4,7 +4,7 @@
 
 **Today, no shop can start a trial.** Steps 1 and 2 below (reply, meeting) can happen now. Steps 3 to 8 wait until **every** item in "What has to be true first" is true.
 
-**Merge order: this checklist (PR #153) merges after PR #147 and PR #152.** It points to four docs that exist only on those branches, and to the revised stop order on PR #152. Until then, read every linked doc on **PR #152's branch** (`margenx/trial-uploads`, checked at `b785b65`). That branch includes all of PR #147, and it has the stop order Alex approved on 2026-11-30. PR #147's own branch and `main` still show the old order (Suspend first).
+**Merge order: this checklist (PR #153) merges after PR #147 and PR #152.** It points to four docs that exist only on those branches, and to the revised stop order on PR #152. Until then, read every linked doc on **PR #152's branch** (`margenx/trial-uploads`, last checked at `775bc02`, 2026-12-01). That branch includes all of PR #147, and it has the stop order Alex approved on 2026-11-30. PR #147's own branch and `main` still show the old order (Suspend first).
 
 The detailed steps already exist, so this checklist points to them instead of copying them:
 - `docs/TRIAL_DEPLOYMENT.md`: how a copy is built, started and stopped (sections 2, 4, 5, 7 and 8). **Use PR #152's version:** its section 7 has the revised stop order. The older copy on `main` has the same section numbers, but the old order.
@@ -156,6 +156,8 @@ The main way in is: margenx.org → **Log in** → **Log in to MargenX** → (if
 | "It says Not allowed." after pressing Log out | Ask them to press Log out again. If it keeps happening, ask them to close the browser, and check Render's log. |
 | "There's no Log in to MargenX button on the login page." | The website switch is off. Ask Abrey to switch it on (`docs/WEBSITE_LOGIN_PAGE_SPEC.md`). Meanwhile the shop can go straight to app.margenx.org. |
 | "The page can't be reached" or "a Cloudflare error page". | The copy may have stopped. Look at Render's log. If it says `stopped: ... waiting for the host's stop`, the copy is down and won't come back by itself: follow `docs/TRIAL_OPERATOR_CHECKLIST.md`, section D (treat it as an early end, then tell the shop). |
+| "I'm in, but there are no numbers." | That's expected. The trial shows no example shops. Before they agree, they see the trial note and the consent card. After **I agree**, the page says "Add your QuickBooks reports above to see where your money is made." Point them to the guide, section 3: export the report, then put it in the box that names it. |
+| "It says MargenX may already be open in another tab." | Only one MargenX tab works at a time. Ask them to close that tab and use the other one, or press **End session** there. If no other tab is open, wait a moment or reload the page. |
 | "My bookkeeper (or partner) wants to log in too." | Not possible in this trial. One named person per shop (D-009, item 6). |
 | "I'll just email you the report." | Please don't. Ask them to describe the problem instead. You never ask for a financial file. |
 | They emailed a financial file anyway. | See "If a shop emails us a financial file" below. |
