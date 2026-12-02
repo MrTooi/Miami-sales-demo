@@ -17,8 +17,9 @@ Sales by Customer Detail to check the sales) goes to the QuickBooks flow (quickb
 which refuses any QuickBooks look-alike.
 
 In the website trial (trial_access, issue #131), only the invited person gets in and the page
-checks their login itself. The made-up samples are shown as everywhere. **Uploads (the uploads PR, plan
-v7):** under its launcher, the trial also offers "Use my own QuickBooks report": the consent button grants
+checks their login itself. The trial never shows the made-up example shops: it is for the invited shop's own
+numbers. **Uploads (the uploads PR, plan v7):** under its launcher, the trial offers "Use my own QuickBooks
+report": the consent button grants
 consent to this tab's own session only (trial_access.TrialState.grant), and only then does this session show
 the two upload boxes. Only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by Customer
 Detail) is read; every uploaded file is checked first (upload_limits); reading it happens inside the one
@@ -176,7 +177,7 @@ if ended:
             st.success("Your session was ended and any file you added was cleared from MargenX. You can start "
                        "again below, or press **Log out** when you're done.")
         elif ended == "trial":
-            # The trial reads no uploaded file (samples only), so there is no file to talk about.
+            # Only a session that never had a file ends this way (a trial with files ends through the gate: "recycled").
             st.success("Session ended. Your answers and results were cleared from this session. You can start "
                        "again below, or press **Log out** when you're done.")
         elif ended == "released":
@@ -192,6 +193,9 @@ if ended:
         # message. A fixed line of script, nothing from any file.
         st.html('<script>document.querySelector(\'[data-testid="stMain"]\')?.scrollTo(0, 0)</script>',
                 unsafe_allow_javascript=True)
+TRIAL_EMPTY = "Add your QuickBooks reports above to see where your money is made."
+
+
 def _consent_card() -> None:
     """The website trial's consent (uploads plan v7). The button asks the trial state to grant consent to
     this session; it is granted only while this tab's live connection is the only one in the process."""
@@ -205,8 +209,7 @@ def _consent_card() -> None:
             elif granted == "tabs":
                 st.warning("Close your other MargenX tabs first, then click again.")
             else:
-                st.warning("MargenX can't take your report right now. Press **End session** and try again, or use "
-                           "the made-up samples.")
+                st.warning("MargenX can't take your report right now. Press **End session** and try again.")
 
 
 def _trial_uploads() -> None:
@@ -229,6 +232,7 @@ def _trial_uploads() -> None:
     if not chosen:
         ui.step_heading(1, "Add your reports", "QuickBooks Online's Profit and Loss Detail as one Excel file, and "
                         "optionally its Sales by Customer Detail for the same dates.")
+        ui.empty_state(TRIAL_EMPTY)
         with nav.container():
             ui.steps(1)
         st.stop()
@@ -295,12 +299,16 @@ with main:
 
     if CONSENTED:
         _trial_uploads()  # this session's own files: everything happens there, then the run stops
-    if TRIAL and ta.STATE.control is not None:
-        _consent_card()
+    if TRIAL:
+        # The website trial never shows the made-up example shops: before consent, the consent card (or, on a copy
+        # that can't take reports, the note above), and nothing else.
+        if ta.STATE.control is not None:
+            _consent_card()
+        with nav.container():
+            ui.steps(1)
+        st.stop()
 
-    # The trial shows the samples (below) until this tab's consent is granted: then _trial_uploads() takes over.
-    use_samples = True if TRIAL else st.toggle("Try it with the made-up sample files", value=not PILOT,
-                                               key=f"samples-{session}")
+    use_samples = st.toggle("Try it with the made-up sample files", value=not PILOT, key=f"samples-{session}")
     files: list[tuple[str, bytes]] = []
     slots = None  # the "Sales report / Cost report" status under the upload area
     if use_samples:
@@ -561,19 +569,98 @@ with main:
                         + " and ".join(extra) + " file" + ("s" if len(extra) > 1 else "") + " below.")
             return False
         sources = (SOURCE_KEYS[id(invoices[0])], SOURCE_KEYS[id(costs[0])])
-        report = jp.job_profit(invoices[0], which_job(invoices[0], costs[0], sources))
+        files = files_key(invoices[0], costs[0], sources)
+        # The owner's "Did this job have labor?" answers, for these exact files (a changed file asks again), this
+        # session only. Only "No labor on this job" clears anything: that job's "No labor recorded." reason.
+        labor = st.session_state.setdefault(f"nolabor-{files}", {})
+        no_labor = frozenset(job for job, choice in labor.items() if choice == ui.NO_LABOR_NONE)
+        report = jp.job_profit(invoices[0], which_job(invoices[0], costs[0], sources), no_labor=no_labor)
         if not report.available:
             for reason in report.reasons:
                 st.info(ui.md_text(reason))
             return False
-        ui.results(report, mi.summarize(report), mi.attention(report), mi.period_text(report))
+        items = mi.attention(report)
+        ui.results(report, mi.summarize(report), items, mi.period_text(report),
+                   ui.ResultsActions(f"attn-{files}", labor_fixes(report, files, labor, items)))
         for note in report.notes:
             # The overhead note is already shown as the "after overhead" line; the rest stay visible here.
             if "overhead or fee line" not in note:
-                st.caption(ui.md_text(note))
+                st.caption(ui.md_safe(note))  # "$" escaped: a job number or two amounts never read as maths
         with st.expander("All the details: every job, customer and how the figures are worked out"):
             _details(report)
+            said = [j for j in report.jobs if j.no_labor_by_owner]
+            if said:
+                st.markdown("**Your answers about labor**")
+                for job in said:
+                    words, take_back = st.columns([4, 1], vertical_alignment="center")
+                    words.markdown(ui.md_safe(f"{mi.job_name(job)}: {ui.owner_answer_note(job)}."))
+                    if take_back.button("Take back", key=f"nolabor-back-{files}-{job.job_id}"):
+                        labor.pop(job.job_id, None)
+                        st.rerun()
         return True
+
+
+    def files_key(invoices: ji.IntakeResult, costs: ji.IntakeResult, sources: tuple[str, str]) -> str:
+        """Both files themselves (name, exact bytes, every reading choice) and what was read from them: answers keyed
+        to it are asked again after any change to either file."""
+        return hashlib.sha256(repr((sources, [(r.kind, r.headers, r.mapped_fields, r.total_rows, r.accepted,
+                                               r.rejected, r.skipped) for r in (invoices, costs)])).encode("utf-8")
+                              ).hexdigest()[:32]
+
+
+    MORE = ("more",)  # the "N more jobs need a check" line, open (never a job number: that is always a string)
+
+
+    def labor_fixes(report: jp.ProfitReport, files: str, labor: dict, items: list) -> dict:
+        """Fix it on each attention line about a job with "No labor recorded.": the question "Did this job have
+        labor?", asked inside that line. Only "No labor on this job" clears that reason; the other two keep it.
+
+        The list names at most a few jobs that need a check and sums up the rest ("N more jobs need a check"): that
+        line gets Fix it too, opening the same question for each of those jobs with "No labor recorded.", so every
+        such job can be answered on the page."""
+        opened = f"nolabor-open-{files}"
+        # By what each line is about (its key: the job number), never by its words: two lines can read alike
+        # (the PR #154 review, blocker 2).
+        keys = {item.key for item in items}
+
+        def ask(job, keep_open=None):
+            choices = list(ui.NO_LABOR_CHOICES)
+            given = labor.get(job.job_id)
+            choice = st.radio("Did this job have labor?", choices,
+                              index=choices.index(given) if given in choices else None,
+                              format_func=ui.NO_LABOR_CHOICES.get, key=f"nolabor-pick-{files}-{job.job_id}")
+            st.caption("The files have no labor line for this job. MargenX can't tell on its own whether that's "
+                       "right. Your answer changes no amount.")
+            if st.button("Save answer", type="primary", disabled=choice is None,
+                         key=f"nolabor-save-{files}-{job.job_id}"):
+                labor[job.job_id] = choice
+                st.session_state[opened] = keep_open
+                st.rerun()
+
+        def toggle(which):
+            st.session_state[opened] = None if st.session_state.get(opened) == which else which
+
+        fixes = {}
+        rest = []  # jobs with "No labor recorded." that have no line of their own in the list
+        for job in report.jobs:
+            if jp.NO_LABOR not in job.reasons:
+                continue
+            own = [key for key in (f"check:{job.job_id}", f"possible:{job.job_id}") if key in keys]
+            if not own:
+                rest.append(job)
+                continue
+            fix = (st.session_state.get(opened) == job.job_id, lambda job_id=job.job_id: toggle(job_id),
+                   lambda job=job: ask(job))
+            for key in own:
+                fixes[key] = fix
+        if rest and "more-check" in keys:
+            def ask_each():
+                for job in rest:
+                    ui.section_note(f"{mi.job_name(job)}: {' '.join(job.reasons)}")
+                    ask(job, keep_open=MORE)  # the others stay in view after each answer
+
+            fixes["more-check"] = (st.session_state.get(opened) == MORE, lambda: toggle(MORE), ask_each)
+        return fixes
 
 
     def which_job(invoices: ji.IntakeResult, costs: ji.IntakeResult, sources: tuple[str, str]) -> ji.IntakeResult:
@@ -598,8 +685,7 @@ with main:
         # Answers are keyed to both files themselves (name, exact bytes, every reading choice) and to what was
         # read from them, so any change to either file, even one the reader drops (a report title, the file's
         # name), asks again instead of applying old answers to other records.
-        asked = hashlib.sha256(repr((sources, [(r.kind, r.headers, r.mapped_fields, r.total_rows, r.accepted, r.rejected,
-                                                r.skipped) for r in (invoices, costs)])).encode("utf-8")).hexdigest()[:32]
+        asked = files_key(invoices, costs, sources)
         choices: dict[int, tuple[str, str]] = {}
         answered = sum(1 for r in rows if st.session_state.get(f"match-{asked}-{r['row']}", jm.NOT_SURE) != jm.NOT_SURE)
         with st.expander(f"Which job was each cost for? {answered} of {len(rows)} answered", expanded=answered < len(rows)):
@@ -626,7 +712,8 @@ with main:
         st.caption(f"Imported sales lines are dated {report.invoice_dates[0]} to {report.invoice_dates[1]}; "
                    f"imported cost lines {report.cost_dates[0]} to {report.cost_dates[1]}. "
                    "Lines that couldn't be imported are listed with each file below, under Your files.")
-        st.caption("'Complete' means these files have the job's sales, labor and materials or outsourced work, every "
+        st.caption("'Complete' means these files have the job's sales, labor (or your answer that it had none) and "
+                   "materials or outsourced work, every "
                    "cost typed and nothing failed to import. MargenX can't tell whether the files cover every cost "
                    "of the job, so check that they span the whole job.")
         counts = {s: sum(1 for j in report.jobs if j.status == s) for s in jp.STATUS_ORDER}

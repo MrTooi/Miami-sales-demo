@@ -791,7 +791,54 @@ class TrialPagePieces(unittest.TestCase):
         at = self.run_page(ta.TrialState(None))
         self.assertFalse(at.exception, at.exception)
         self.assertEqual([], [b for b in at.button if b.label.startswith("I agree")])
-        self.assertIn("made-up sample files", at.info[0].value)
+        self.assertIn(ta.SAMPLES_ONLY_NOTE, at.info[0].value)
+        self.assertEqual(0, len(at.radio))  # never the made-up example shops instead
+
+    def test_before_consent_the_trial_shows_the_note_and_the_consent_card_and_no_example_shops(self):
+        at = self.run_page(ta.TrialState(self.control()))
+        self.assertFalse(at.exception, at.exception)
+        self.assertIn(ta.OWN_FILES_NOTE, at.info[0].value)
+        self.assertNotIn("sample", " ".join(i.value for i in at.info).lower())
+        self.assertEqual(["I agree – let me add my report"], [b.label for b in at.button])
+        self.assertEqual(0, len(at.radio))  # no "Which made-up files?"
+        self.assertEqual(0, len(at.toggle))
+        self.assertEqual(0, len(at.get("file_uploader")))
+        shown = " ".join(m.value for m in at.markdown)
+        self.assertNotIn('class="mx-metric"', shown)  # no results of any shop
+        self.assertNotIn("(fictional)", shown)
+
+    def test_a_refused_consent_never_points_to_the_samples(self):
+        state = ta.TrialState(self.control())
+        with mock.patch.object(state, "grant", return_value="busy"):
+            at = self.run_page(state, click=True)
+        self.assertFalse(at.exception, at.exception)
+        self.assertEqual(["MargenX can't take your report right now. Press **End session** and try again."],
+                         [w.value for w in at.warning])
+
+    def test_each_trial_box_says_which_report_goes_in_it(self):
+        import marginx_ui as ui
+        self.assertIn('.st-key-trial-pnl [data-testid="stFileUploaderDropzone"]::before{content:"Drop your Profit and '
+                      'Loss Detail here"}', ui._APP_CSS)
+        self.assertIn('.st-key-trial-sbcd [data-testid="stFileUploaderDropzone"]::before{content:"Drop your Sales by '
+                      'Customer Detail here (optional)"}', ui._APP_CSS)
+        # The laptop's single box keeps the general words.
+        self.assertIn('content:"Drop your sales and cost reports here"', ui._APP_CSS)
+
+    def test_the_trial_notes_never_offer_samples(self):
+        for note in (ta.SAMPLES_ONLY_NOTE, ta.OWN_FILES_NOTE):
+            self.assertNotIn("sample", note.lower())
+            self.assertNotIn("made-up", note.lower())
+
+    def test_after_consent_with_no_file_yet_the_page_shows_where_the_results_will_go(self):
+        state, consent = self.consented_state()
+        with consent:
+            at = self.run_page(state)
+        self.assertFalse(at.exception, at.exception)
+        empty = [m.value for m in at.markdown if m.value.startswith('<div class="mx-empty">')]
+        self.assertEqual(1, len(empty))
+        self.assertIn("Add your QuickBooks reports above to see where your money is made.", empty[0])
+        self.assertEqual(0, len(at.radio))
+        self.assertNotIn('class="mx-metric"', " ".join(m.value for m in at.markdown))
 
     def test_the_consent_card_asks_the_state_and_says_when_other_tabs_are_open(self):
         state = ta.TrialState(self.control())

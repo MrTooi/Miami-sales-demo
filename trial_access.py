@@ -152,8 +152,8 @@ CLOSED_INVITE = "closed@margenx.invalid"
 GATE_HEADER = b"x-margenx-gate"
 CLOSED_MESSAGE = "This MargenX trial copy is closed."
 SAMPLES_ONLY_NOTE = (
-    "This trial shows MargenX with made-up sample files for now. Reading your own QuickBooks report isn't "
-    "finished yet, so there's no upload box: you'll be told when it's ready."
+    "This copy of MargenX can't take your QuickBooks reports yet, so there's no upload box for now: you'll be told "
+    "when it's ready."
 )
 # The trial's consent (uploads plan v7; the terms draft, section 5, says the same). The button grants it to this
 # tab's own session only.
@@ -164,8 +164,8 @@ TRIAL_CONSENT_TEXT = (
     "closing or reloading this tab, a dropped connection, or the end of the trial clears it from MargenX. I won't "
     "add bank or card details, tax ID numbers or individual payroll records."
 )
-OWN_FILES_NOTE = ("Try MargenX with the made-up samples below, or with your own QuickBooks report (the card below). "
-                  "Use one MargenX tab at a time.")
+OWN_FILES_NOTE = ("Add your own QuickBooks reports with the card below to see where your money is made. Use one "
+                  "MargenX tab at a time.")
 QUICKBOOKS_ONLY = ("MargenX's trial reads only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by "
                    "Customer Detail), exported to Excel. This file isn't one of those, so it wasn't read. Remove it, "
                    "and follow the export steps in your guide.")
@@ -760,6 +760,53 @@ class TypeOnly(logging.Filter):
         return True
 
 
+# A second tab (the gate refuses its live connection while another tab holds the consent) used to show Streamlit's
+# grey loading screen forever. The page itself (Streamlit's index.html, for "/" only) now carries this fixed script,
+# with no data from any request or file. It changes no access decision: the gate refuses exactly as before; the
+# script only explains it. It shows the message only when every condition holds: no live connection has ever
+# opened in this tab, at least two have closed without opening, no app content is on the page (Streamlit's grey
+# loading skeleton doesn't count), 8 seconds have passed since the page loaded, and the server still answers (so a
+# dropped Wi-Fi never reads as "another tab"). A slow first load never shows it (its connection opens, or simply
+# hasn't closed yet), and it goes away as soon as a connection opens or the app's content appears. A tab that is
+# restarting doesn't show it: a page loaded with "?ended=1" (the reload after End session), or, for its first 30
+# seconds, a page whose own tab's live connection had opened before it was reloaded. That is told by a fixed
+# window.name ("mx-tab-connected"), which a reload of the same tab keeps but a tab opened from another page doesn't
+# get (unlike sessionStorage, which such a tab can copy from its opener: the PR #154 round-2 review, warning 3). The
+# 30 seconds bound it, so nothing old can keep the explanation away for good.
+# Worded so it is honest in every case the script can't tell apart (a refused second tab, or a first load whose
+# connection is very slow): "may" (the PR #154 review, warning 1).
+SECOND_TAB_MESSAGE = ("MargenX may already be open in another tab. If it is, close this tab and use the other one, or "
+                      "press End session there. If not, wait a moment or reload this page.")
+SECOND_TAB_SCRIPT = (
+    "<script>(function(){if(window.__mxTabs)return;window.__mxTabs=1;"
+    "var W=window.WebSocket,opened=false,failed=0,start=Date.now(),box=null,asking=false,was=false;"
+    # This tab is restarting (after End session, or a reload of a tab that was connected): not a second tab.
+    "var restarting=/(^|[?&])ended=1(&|$)/.test(window.location.search);"
+    "try{was=(window.name==='mx-tab-connected');}catch(e){}"
+    "if(W){var X=function(u,p){var s=(p===undefined)?new W(u):new W(u,p),ok=false;"
+    "s.addEventListener('open',function(){ok=true;opened=true;hide();"
+    "try{window.name='mx-tab-connected';}catch(e){}});"
+    "s.addEventListener('close',function(){if(!ok){failed++;}});return s;};"
+    "X.prototype=W.prototype;X.CONNECTING=0;X.OPEN=1;X.CLOSING=2;X.CLOSED=3;window.WebSocket=X;}"
+    "function content(){var c=document.querySelectorAll('[data-testid=\"stElementContainer\"]');"
+    "for(var i=0;i<c.length;i++){if(!c[i].querySelector('[data-testid=\"stAppSkeleton\"]'))return true;}"
+    "return false;}"
+    "function hide(){if(box){box.remove();box=null;}}"
+    "function show(){if(box||!document.body)return;box=document.createElement('div');box.id='mx-second-tab';"
+    "box.setAttribute('role','status');"
+    "box.style.cssText='position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:100000;"
+    "max-width:420px;width:calc(100% - 48px);background:#fff;color:#0E241B;border:1px solid #DCEDE5;"
+    "border-radius:16px;padding:22px 24px;font:500 16px/1.5 system-ui,sans-serif;"
+    "box-shadow:0 8px 30px rgba(14,36,27,.15);text-align:center';"
+    "box.textContent='" + SECOND_TAB_MESSAGE + "';document.body.appendChild(box);}"
+    "setInterval(function(){if(opened||content()){hide();return;}"
+    "if(restarting||(was&&Date.now()-start<30000)||Date.now()-start<8000||failed<2||asking)return;asking=true;"
+    "fetch('/_stcore/health',{cache:'no-store',credentials:'same-origin',redirect:'manual'})"
+    ".then(function(r){asking=false;if(r.ok&&!opened&&!content()){show();}else{hide();}})"
+    ".catch(function(){asking=false;hide();});},1000);})();</script>"
+)
+
+
 def reload_script(generation: str) -> str:
     """The fixed script on every trial page (and the "Clearing" page): every 2 s it asks this copy's
     generation; when it changes (MargenX was restarted) it reloads the page; a refusal or a Cloudflare
@@ -929,7 +976,41 @@ class TrialGate:
         if path.startswith(UPLOAD_PREFIX):
             await self._upload(scope, receive, send)
             return
+        if path == "/" and scope.get("method") == "GET":
+            # The page itself: the second-tab message added to its HTML (see SECOND_TAB_SCRIPT), nothing else.
+            await self.app(_without_compression(scope), receive,
+                           self._with_security_headers(self._with_second_tab_note(send)))
+            return
         await self.app(scope, receive, self._with_security_headers(send))
+
+    @staticmethod
+    def _with_second_tab_note(send):
+        """The page's HTML (a 200 text/html answer to GET "/", uncompressed) with SECOND_TAB_SCRIPT added before
+        </head>, its length corrected. Any other answer goes on unchanged. Only adds a fixed script: no refusal,
+        status or header the gate decides changes."""
+        held: dict = {"start": None, "body": []}
+
+        async def wrapped(message):
+            if message["type"] == "http.response.start":
+                held["start"] = message
+                return
+            if message["type"] != "http.response.body" or held["start"] is None:
+                await send(message)
+                return
+            held["body"].append(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            start, body = held["start"], b"".join(held["body"])
+            headers = list(start.get("headers", []))
+            found = {k.lower(): v for k, v in headers}
+            if (start.get("status") == 200 and found.get(b"content-type", b"").startswith(b"text/html")
+                    and b"content-encoding" not in found and body.count(b"</head>") == 1):
+                body = body.replace(b"</head>", SECOND_TAB_SCRIPT.encode("utf-8") + b"</head>")
+                headers = [(k, v) for k, v in headers if k.lower() != b"content-length"]
+                headers.append((b"content-length", str(len(body)).encode()))
+            await send({**start, "headers": headers})
+            await send({"type": "http.response.body", "body": body})
+        return wrapped
 
     def _watch_startup(self, receive):
         """The lifespan's receive, noticing the startup: the heartbeat to the launcher starts then, on the
@@ -1262,6 +1343,13 @@ class TrialGate:
             for task in (state["watch"], state["rekey"]):
                 if task is not None:
                     task.cancel()
+
+
+def _without_compression(scope):
+    """The request for the page without Accept-Encoding, so its HTML comes back uncompressed (the second-tab script
+    is added to it). Only the page's own HTML is affected; nothing about access."""
+    headers = [(k, v) for k, v in scope.get("headers", []) if k.lower() != b"accept-encoding"]
+    return {**scope, "headers": headers}
 
 
 def _without_resumption(scope):

@@ -624,10 +624,15 @@ class TrialPageTests(unittest.TestCase):
         self.assertFalse(at.exception, at.exception)
         return at, register
 
-    def test_trial_mode_shows_samples_only_and_a_log_out_button(self):
+    def test_trial_mode_shows_no_example_shops_and_a_log_out_button(self):
         at, register = self.run_page()
         self.assertIn("Private MargenX trial", at.info[0].value)
-        self.assertIn("made-up sample files", at.info[0].value)
+        self.assertIn(ta.SAMPLES_ONLY_NOTE, at.info[0].value)  # this copy can't take reports yet: said plainly
+        self.assertNotIn("sample", at.info[0].value)
+        self.assertEqual([], [r.label for r in at.radio])  # no "Which made-up files?" choice
+        shown = " ".join(m.value for m in at.markdown)
+        self.assertNotIn('class="mx-metric"', shown)  # no results of any shop
+        self.assertNotIn('class="mx-title"', shown)
         forms = [m.value for m in at.markdown if m.value.startswith('<form class="mx-logout"')]
         self.assertEqual([f'<form class="mx-logout" method="post" action="{ta.LOGOUT_PATH}">'
                           '<button type="submit">Log out</button></form>'], forms)
