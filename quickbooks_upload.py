@@ -51,6 +51,19 @@ def recognised_report(name: str, data: bytes) -> str | None:
     return None
 
 
+def is_cash_basis(name: str, data: bytes) -> bool:
+    """Whether a file that isn't a recognised report is a Profit and Loss Detail or Sales by Customer Detail exported
+    on the cash basis, so the trial can say what to do (export it on the accrual basis). Nothing from it is used."""
+    if not name.lower().endswith(".xlsx") or not data.startswith(b"PK\x03\x04"):
+        return False
+    try:
+        _, table = ji._xlsx_sheet(data)
+    except ji.IntakeError:
+        return False
+    claimed = qlayouts.claimed_report(qr.quickbooks_signs(table, ji.MAX_TITLE_LINES))
+    return bool(claimed) and qlayouts.CASH_BASIS in qlayouts.recognise(table, is_xlsx=True, report=claimed).problems
+
+
 @dataclass(eq=False)  # each upload is itself: two copies of one file are still two uploads
 class Upload:
     position: int
@@ -164,9 +177,11 @@ def show(found: Sorted, results_area, *, key: str) -> tuple[bool, set[str]]:
             st.info("Your results appear here once every file below can be read (the reason is under each file).")
             return False, set()
         check = qc.cross_check(report, sales) if sales is not None else None
+        # Where a "What's wrong?" panel's "Go to the questions" link lands (a fixed id, nothing from the file).
+        ui._html(f'<div id="{qresults.QUESTIONS_ANCHOR}"></div>')
         answers = qscreens.question_screen(report, check, key=key)
         st.divider()
-        qresults.results_screen(report, answers, check)
+        qresults.results_screen(report, answers, check, questions_key=key)
     # The steps column says "See your money" once no question is left (the figures may still need a check).
     done = not qq.open_questions(report, answers, check).questions
     return done, {"invoices", "costs"}
