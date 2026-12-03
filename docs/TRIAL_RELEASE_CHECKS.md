@@ -22,7 +22,7 @@ The unit tests are in `tests/test_trial_release.py` and `tests/test_trial_deploy
 |---|---|---|
 | **One consent per MargenX process, for one tab** | Only the tab that pressed "I agree" can add files, and only while it is the only MargenX tab | `trial_access.py` (`TrialState`) |
 | **Every ending ends the process** | End session, Log out, a closed or reloaded tab, a dropped connection, an expired login: the launcher kills MargenX's process group and starts a fresh, empty one. Nothing from the old one can be read, finished or sent | `deploy/trial/launch.py`, `trial_control.py` |
-| **The launcher supervises MargenX** | A 60 s limit on reading a file, a 15 s heartbeat, a 1.2 GB memory limit, enforced from outside MargenX; core-file limits set to 0 (a piped crash collector ignores them: check 6) | `deploy/trial/launch.py` |
+| **The launcher supervises MargenX** | A 60 s limit on reading a file, a 15 s heartbeat, a 1.2 GB memory limit, enforced from outside MargenX; core-file limits set to 0 (a crash collector reached by `|` or `@` in `core_pattern` can ignore them: check 6) | `deploy/trial/launch.py` |
 | **Logouts survive restarts** | The launcher keeps the logout time and gives it to every new MargenX; after an unexplained ending, every earlier login must log in again | `trial_control.py`, `trial_access.py` |
 | **Every upload checked before its body is read** | Login, Origin, Streamlit's XSRF token, the consented session, an unused address issued to it, the size; a 120 s deadline | `trial_access.py` (`TrialGate`, the upload store) |
 | **Bad files refused first** | At most 5 MB; an Excel file at most 25 MB unpacked, 100 parts, no part over 1 MB packed more than 100 times | `upload_limits.py` |
@@ -147,7 +147,7 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
   ```
   It prints the kernel's crash-dump setting (`core_pattern`), how many MargenX processes it found, then each one's process number and core-file limits. Record the instance, the UTC time and the output word for word on the uploads PR. The process number is the one `kill -9` uses in "The way back in" below.
   - **Core-file limits verified zero:** exactly **1** MargenX process found, and both its limits (soft and hard) are **0** (`0  0  bytes`). Found **0** (the command still succeeds, with no process line), more than 1, or the command shows an error: **INCOMPLETE**; find out why and run it again. Either limit above 0: **FAIL**.
-  - **Crash-dump capture excluded:** the limits above are verified zero **and** `core_pattern` does **not** start with `|`. With a file pattern, Linux writes no core file when the limit is 0. **If it starts with `|`** (a piped crash collector), Linux ignores the core-file limit for that collector, so a crash could still hand MargenX's memory, uploaded reports included, to it. That result is **INCOMPLETE** unless Render confirms in writing that its collector discards these dumps or respects a zero limit.
+  - **Crash-dump capture excluded:** the limits above are verified zero **and** `core_pattern` is an **ordinary file pattern**: not empty, and starting with neither `|` nor `@`. Only then does a zero limit mean Linux writes no core file. **If it starts with `|`** (a piped crash collector) **or `@`** (`@` or `@@`: a crash collector reached through a socket), Linux ignores the core-file limit for that collector, so a crash could still hand MargenX's memory, uploaded reports included, to it. That result, an empty pattern, or a missing `core_pattern` file (the command then shows an error) is **INCOMPLETE** unless Render confirms in writing that its collector discards these dumps or respects a zero limit.
   - A FAIL or INCOMPLETE here leaves check 6 **not passed**: real files stay off. The made-up-file run may finish its other checks.
 - **No swap (the evidence for keeping Render's standard terms):** in the Shell, `cat /proc/swaps` and `grep -i swaptotal /proc/meminfo`. Record the instance, the UTC time and both outputs word for word on the uploads PR. This is a **point-in-time observation** of the swap the kernel reports to the copy at that moment (which the copy itself can't switch on). It can't show Render's future settings or what Render keeps on its side.
 
@@ -157,11 +157,11 @@ The unit and process tests are in `tests/test_trial_uploads.py`, `tests/test_tri
   | Any swap entry (even with zero used), or a `SwapTotal` above 0 | **FAIL**: tell Alex before real files are considered; his decision to keep Render's standard terms relies on no swap |
   | Missing output, an error, or results that disagree | **INCOMPLETE** |
 
-  A FAIL or INCOMPLETE leaves check 6 **not passed**. Render hasn't answered in writing about swap or crash dumps on its platform; those questions stay **unresolved**, and this observation doesn't settle them.
+  A FAIL or INCOMPLETE leaves check 6 **not passed**. Render hasn't answered in writing about swap or crash dumps on its platform; those questions stay **unresolved**, and this observation doesn't settle them. The made-up-file run may finish its other checks.
 - **The way back in:** after an unexplained restart (in the Shell, `kill -9` MargenX's process), a reload shows "Your MargenX session was ended" with **Log in again**; pressing it leads to Cloudflare's login and a fresh code, and then back in (if refused right away, wait 30 s).
 
 ## How the results are recorded
-One PR comment per check, in words, against the exact commit: what was done, the UTC times, pass or fail, and anything that differed. A failed check stops the run: the copy is stopped (section 7), the problem is fixed in a PR, and the affected checks run again.
+One PR comment per check, in words, against the exact commit: what was done, the UTC times, pass or fail, and anything that differed. Except for the continuation of other made-up-file checks expressly allowed under check 6 (crash dumps and swap), a failed check stops the run: the copy is stopped (section 7), the problem is fixed in a PR, and the affected checks run again.
 
 ## What this doesn't prove
 - **Real shop files.** The run uses made-up files only. Real files also need Render's and Cloudflare's written retention answers, the signed terms and Alex's yes for that shop.
