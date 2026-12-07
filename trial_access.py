@@ -172,12 +172,15 @@ QUICKBOOKS_ONLY = ("MargenX's trial reads only two reports for now: Profit and L
 CASH_BASIS = ("{box} is a report exported on the cash basis, so MargenX didn't read it: MargenX reads reports on "
               "the accrual basis only. Run the report again with **Accounting method: Accrual** (step 2 of your "
               "guide), export it to Excel, and add that file instead.")
-# The one place the trial page names the software it reads from, and the notice that goes with it (Alex, Dec 6: the
+# The one place each upload area names the software it reads from, and the notice that goes with it (Alex, Dec 6: the
 # page shouldn't lead with another company's name; Intuit allows plain-text "referential" use, with no logo and no
-# implied partnership or endorsement).
-WORKS_WITH = ("For now, MargenX reads reports exported from QuickBooks Online: the Profit and Loss Detail (and, "
+# implied partnership or endorsement, the ® on first reference and the registered-trademark notice: the c1b143c review).
+WORKS_WITH = ("For now, MargenX reads reports exported from QuickBooks® Online: the Profit and Loss Detail (and, "
               "optionally, the Sales by Customer Detail), as Excel files.")
-TRADEMARK_NOTE = "QuickBooks is a trademark of Intuit Inc. MargenX is not affiliated with or endorsed by Intuit."
+# The laptop's upload area, which also takes plain sales and cost lists (the c1b143c review, warning 1).
+LAPTOP_WORKS_WITH = ("A Profit and Loss Detail must be the one exported from QuickBooks® Online, as Excel. Other sales "
+                     "and cost lists can be CSV or Excel.")
+TRADEMARK_NOTE = "QuickBooks is a registered trademark of Intuit Inc. MargenX is not affiliated with or endorsed by Intuit."
 # Next to the upload boxes. A file over the limit is refused by the upload itself, before MargenX's page gets it, so the
 # box shows its own error, never MargenX's words; this says what the limit is and what to do. (An upload whose request is
 # over MAX_UPLOAD_BODY is refused before any of it is received; one with a file just over MAX_UPLOAD_FILE is received

@@ -332,6 +332,7 @@ with main:
                 ui.privacy_points(PILOT)
         with st.container(key="mx-files"):
             ui.card_title("Drop your reports", "Both files at once, or one at a time.")
+            st.caption(ta.LAPTOP_WORKS_WITH)
             if not confirmed:
                 ui.locked_drop()
             else:
@@ -343,6 +344,7 @@ with main:
             slots = st.empty()
             with slots.container():
                 ui.file_slots(set())
+            st.caption(ta.TRADEMARK_NOTE)
     if not files:
         if not use_samples:
             with heading.container():
