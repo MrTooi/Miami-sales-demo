@@ -145,7 +145,7 @@ KIND_LABELS = {
 }
 COVERAGE_CHOICES = (Choice(qf.COVERAGE_YES, "Yes, I checked"), Choice(qf.COVERAGE_NO, "No, something is missing"),
                     Choice(NOT_SURE, "Not sure"))
-JOB_COSTS_NOT_SURE = Choice(NOT_SURE, "Not sure, or some may be missing (not entered yet, or not in QuickBooks)")
+JOB_COSTS_NOT_SURE = Choice(NOT_SURE, "Not sure, or some may be missing (not entered yet, or not in my books)")
 USE_WORDS = {qf.JOB_COSTS_ACCOUNT: "you said: job costs", qf.OVERHEAD_ACCOUNT: "you said: overhead",
              qf.MIXED_ACCOUNT: "you said: mixed", qf.NOT_SURE_ACCOUNT: "you said: not sure"}
 ACCOUNT_LABELS = {
@@ -169,7 +169,7 @@ def open_questions(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
     if (not bound or answers.sub_customers_are_jobs is None) and any(qf.names_of(l)[1] for l in report.lines):
         examples = sorted({l.name.strip() for l in report.lines if qf.names_of(l)[1]})[:3]
         pending.append(dict(key="jobs", kind=JOBS,
-                            title="Do you use sub-customers in QuickBooks for jobs?",
+                            title="Do you use sub-customers for jobs in your books?",
                             details=("Some names look like \"Customer:Job\", for example: " + "; ".join(examples) + ".",
                                      "If you say yes, MargenX shows profit by job; if no, by customer."),
                             small_print="Plan rule S5", choices=(Choice("yes", "Yes, each sub-customer is a job"),
@@ -179,7 +179,7 @@ def open_questions(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers | No
         pending.append(dict(key="no-filter", kind=NO_FILTER, pair=cross_check.pair,
                             title="Did you export both reports for the whole business, with no filter?",
                             details=("No filter means all customers and all accounts, for the same dates.",
-                                     "MargenX can't see a filter QuickBooks doesn't print in the file, so it needs "
+                                     "MargenX can't see a filter that isn't printed in the file, so it needs "
                                      "your word before a job's profit can be Complete."),
                             small_print="Plan rule S4",
                             choices=(Choice("yes", "Yes, both have no filter"),)))
@@ -267,9 +267,9 @@ def _coverage_question(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers)
     statement = qf.coverage_statement(report)
     return dict(key="coverage", kind=COVERAGE, statement=statement, file=report.file_digest,
                 title="Does this file include your whole business?",
-                details=("A filter in QuickBooks can leave out an account, a customer or some transactions without "
-                         "showing in the file. MargenX can't see that, so until you confirm, every figure stays on "
-                         f"\"Needs a check\" ({qf.MISSING_UNKNOWN}).",
+                details=("A filter in your bookkeeping software can leave out an account, a customer or some "
+                         "transactions without showing in the file. MargenX can't see that, so until you confirm, "
+                         f"every figure stays on \"Needs a check\" ({qf.MISSING_UNKNOWN}).",
                          (f"The cost accounts in this file's Cost of Goods Sold and Expenses sections ({len(accounts)}):"
                           if accounts else "This file has no cost accounts with activity in its Cost of Goods Sold "
                                            "and Expenses sections."),
@@ -277,10 +277,10 @@ def _coverage_question(report: qp.ProfitAndLossDetail, answers: qf.OwnerAnswers)
                          "Accounts with no activity in these dates don't appear in the report, and don't need to. "
                          "Other income and other expense accounts aren't listed here, but the words below cover them "
                          "too.",
-                         "Check your export settings in QuickBooks and this list, then say whether this is true:",
+                         "Check your export settings and this list, then say whether this is true:",
                          f"\"{statement}\""),
                 small_print="Your answer counts only for this exact file. MargenX doesn't check it against "
-                            "QuickBooks: Complete relies on it.",
+                            "your books: Complete relies on it.",
                 choices=COVERAGE_CHOICES)
 
 
@@ -299,14 +299,14 @@ def _job_costs_question(report: qp.ProfitAndLossDetail, result: qf.Figures) -> d
                          f"How MargenX counted your costs for {period}:",
                          *result.cost_list,
                          f"Check this against your payroll and your vendor bills dated {period}. Use costs that are "
-                         "posted, not estimates (QuickBooks Projects can show estimated labor). Work you do yourself "
-                         "without pay isn't a cost: only money the business paid or owes counts.",
+                         "posted, not estimates (some bookkeeping software shows estimated labor on projects). "
+                         "Work you do yourself without pay isn't a cost: only money the business paid or owes counts.",
                          f"\"Yes, I checked\" means: \"{yes}\"",
                          f"\"All of them are in this report, but some are booked to overhead\" means: \"{overhead}\"",
                          "If any may be missing, or you can't tell, choose \"Not sure\"."),
                 small_print="Your answer counts only for this exact file and this exact list: if a later answer changes "
                             "how a cost is counted or where it goes, MargenX asks again. MargenX doesn't check it "
-                            "against QuickBooks: Complete relies on it.",
+                            "against your books: Complete relies on it.",
                 choices=(Choice(qf.JOB_COSTS_ON_JOBS, "Yes, I checked"),
                          Choice(qf.JOB_COSTS_SOME_OVERHEAD, "All of them are in this report, but some are booked to "
                                                             f"overhead, not to their {unit}s"),

@@ -391,8 +391,8 @@ class _Reader:
             # QuickBooks puts "Unapplied Cash ..." accounts only in cash-basis reports (issue #128), and this is an
             # accrual one. Holding the whole section also means no line's outcome ever depends on which account
             # sits above which (the automated review of fe569fa).
-            self.problem(row, f"the account '{text}' appears in an accrual-basis report, where QuickBooks doesn't "
-                         "put unapplied cash", "current")
+            self.problem(row, f"the account '{text}' appears in an accrual-basis report, where unapplied cash "
+                         "isn't expected", "current")
         if self.stack and self.stack[0].column_b:
             self.problem(row, f"the section '{self.stack[0].name}' in column B has accounts under it, which the "
                          "layout MargenX knows doesn't have", self.stack[0].section)
@@ -541,7 +541,7 @@ def reconcile(layout: qlayouts.ProfitAndLossDetailLayout, source: str, sheet: st
             reason = (f"Its amount '{amount_text}' isn't an exact number of cents, so it can't be counted." if amount_text
                       else "Its amount is blank, so it can't be counted.")
         elif when is None:
-            reason = (f"Its date '{cell(cells, 'Transaction date')}' isn't written the way QuickBooks writes dates "
+            reason = (f"Its date '{cell(cells, 'Transaction date')}' isn't written as a date "
                       "(MM/DD/YYYY), so whether it's in the report's period can't be told.")
         elif not layout.period_start <= when <= layout.period_end:
             reason = (f"It's dated {when:%m/%d/%Y}, outside the report's period ({layout.period}). Only you can "
@@ -590,12 +590,12 @@ def read_profit_and_loss_detail(name: str, data: bytes) -> ProfitAndLossDetail:
     The upload page calls it through quickbooks_upload, only for a file already recognised."""
     is_xlsx = name.lower().endswith(".xlsx")
     if not is_xlsx or not data.startswith(b"PK\x03\x04"):
-        raise ji.IntakeError("MargenX reads QuickBooks' Profit and Loss Detail only as an Excel (.xlsx) file.")
+        raise ji.IntakeError("MargenX reads the Profit and Loss Detail only as an Excel (.xlsx) file.")
     sheet, table = ji._xlsx_sheet(data)
     found = qlayouts.recognise_profit_and_loss_detail(table, is_xlsx=True)
     if found.layout is None:
         raise ji.IntakeError(qlayouts.quickbooks_refusal(table, ji.MAX_TITLE_LINES, is_xlsx=True)
-                             or "This isn't QuickBooks' Profit and Loss Detail report.")
+                             or "This isn't a Profit and Loss Detail report.")
     import dataclasses
     import hashlib
     return dataclasses.replace(reconcile(found.layout, name, sheet), file_digest=hashlib.sha256(data).hexdigest())

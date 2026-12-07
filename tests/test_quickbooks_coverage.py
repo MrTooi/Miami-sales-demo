@@ -341,11 +341,11 @@ def answer_everything(at, coverage="Yes, I checked") -> None:
     """Every question on the upload page: jobs, the no-filter answer, job-cost accounts, coverage, then job costs."""
     import test_quickbooks_upload as up
     for _ in range(9):
-        title = up.titles(at)[0]
-        if title.startswith("After job costs"):
+        if not up.titles(at):  # no question left: the results have no title of their own
             return
+        title = up.titles(at)[0]
         radio = up.answer_radio(at)
-        label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+        label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                  up.NO_FILTER: "Yes, both have no filter", COVERAGE_TITLE: coverage,
                  JOB_COSTS_TITLE: "Yes, I checked"}.get(title)
         up.save(at, label or next(o for o in radio.options if o.startswith("Job costs")))
@@ -442,8 +442,8 @@ class OtherWorkbookTests(unittest.TestCase):
         save(at, "Yes, I checked")
         self.assertEqual(JOB_COSTS_TITLE, at.subheader[0].value)  # asked last (J1)
         save(at, "Yes, I checked")
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
 
         at.session_state["saved_at"] = "2026-11-17T09:00:00Z"  # workbook B: the same rows, other bytes
         at.run()
@@ -456,14 +456,14 @@ class OtherWorkbookTests(unittest.TestCase):
         self.assertFalse([m.value for m in in_use if m.value.startswith((COVERAGE_TITLE, JOB_COSTS_TITLE))])
         self.assertEqual(3, len([b for b in review.button if b.label == "Change"]))  # none for A's two file answers
         save(at, "Not sure")
-        self.assertNotIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertNotIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
 
         at.session_state["saved_at"] = "2026-10-26T19:04:00Z"  # back to workbook A
         at.run()
         self.assertFalse(at.exception, at.exception)
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         self.assertEqual("$3,400.00 · Complete", dict(zip(at.dataframe[0].value["Figure"],
                                                           at.dataframe[0].value["Amount and status"]))[
             "Profit after job costs"])
@@ -486,16 +486,16 @@ class OtherWorkbookTests(unittest.TestCase):
         at.run()
         self.assertFalse(at.exception, at.exception)
         for _ in range(7):
-            title = up.titles(at)[0]
-            if title.startswith("After job costs"):
+            if not up.titles(at):  # no question left: the results have no title of their own
                 break
+            title = up.titles(at)[0]
             radio = up.answer_radio(at)
-            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+            label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                      up.NO_FILTER: "Yes, both have no filter", COVERAGE_TITLE: "Yes, I checked",
                      JOB_COSTS_TITLE: "Yes, I checked"}.get(title)
             up.save(at, label or next(o for o in radio.options if o.startswith("Job costs")))
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         self.assertEqual("$3,400.00 · Complete", up.company(at)["Profit after job costs"])
 
         # Only the sales workbook replaced: coverage and the job-cost answer stay (the sales report doesn't change the
@@ -503,8 +503,8 @@ class OtherWorkbookTests(unittest.TestCase):
         (folder / "sales.xlsx").write_bytes(fx.xlsx(sales_rows(), saved_at="2026-11-17T09:00:00Z"))
         at.run()
         self.assertEqual(up.NO_FILTER, up.titles(at)[0])
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         self.assertEqual("$3,400.00 · Complete", up.company(at)["Profit after job costs"])
         up.save(at, "Yes, both have no filter")
 
@@ -514,11 +514,11 @@ class OtherWorkbookTests(unittest.TestCase):
         at.run()
         self.assertFalse(at.exception, at.exception)
         self.assertEqual(up.NO_FILTER, up.titles(at)[0])
-        self.assertNotIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
+        self.assertNotIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
         up.save(at, "Yes, both have no filter")
         self.assertEqual(COVERAGE_TITLE, up.titles(at)[0])
-        self.assertNotIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertNotIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         self.assertEqual("$3,400.00 · Needs a check (missing amount unknown; job costs may be misstated)",
                          up.company(at)["Profit after job costs"])
 
@@ -563,7 +563,7 @@ class ContradictionTests(unittest.TestCase):
         at = upload_page(folder, ("pnl.xlsx", "sales.xlsx"))
         answer_everything(at)
         self.assertEqual("$1,500.00 · Needs a check (missing amount unknown)", up.company(at)["Job costs"])
-        self.assertIn(qf.COVERAGE_CONTRADICTED, [w.value for w in at.warning])
+        self.assertIn(qf.COVERAGE_CONTRADICTED, fx.messages(at))
 
         (folder / "files.txt").write_text("pnl.xlsx")  # the sales report removed
         at.run()
@@ -571,8 +571,8 @@ class ContradictionTests(unittest.TestCase):
         company = up.company(at)
         self.assertEqual("$1,500.00 · Needs a check (missing amount unknown)", company["Job costs"])
         self.assertEqual("$3,000.00 · Needs a check (missing amount unknown)", company["Profit after job costs"])
-        self.assertIn(qf.COVERAGE_CONTRADICTED, [w.value for w in at.warning])
-        self.assertNotIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONTRADICTED, fx.messages(at))
+        self.assertNotIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
 
         # Another Profit and Loss file (here the full export) starts without that evidence.
         (folder / "pnl.xlsx").write_bytes(fx.xlsx(fx.report_rows({
@@ -701,8 +701,8 @@ class AccountListTests(unittest.TestCase):
         report = full_export()
         question = coverage_question(report)
         self.assertEqual(COVERAGE_TITLE, question.title)
-        self.assertEqual("I checked the QuickBooks export settings and this account list. This Profit and Loss Detail "
-                         "includes the whole business's income and costs recorded in QuickBooks for January 1-October "
+        self.assertEqual("I checked the report's export settings and this account list. This Profit and Loss Detail "
+                         "includes the whole business's income and costs recorded in my books for January 1-October "
                          "26, 2026, on accrual basis, with no filters excluding accounts or transactions. All cost "
                          "accounts with activity in this period are included.", question.statement)
         self.assertEqual([("yes", "Yes, I checked"), ("no", "No, something is missing"), (qq.NOT_SURE, "Not sure")],
@@ -874,8 +874,8 @@ class LimitationTests(unittest.TestCase):
         at.run()
         self.assertFalse(at.exception, at.exception)
         texts = [e.value.replace("\\$", "$") for e in (*at.markdown, *at.subheader, *at.caption, *at.success, *at.info)]
-        self.assertIn(qr.CHECKS_DONE, [s.value for s in at.success])
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qr.CHECKS_DONE, fx.messages(at))
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
         self.assertIn(qf.RELIANCE, texts)
         self.assertFalse([t for t in texts if "othing is missing" in t], texts)
         self.assertIn("$4,300.00 · Complete", list(at.dataframe[0].value["Amount and status"]))
@@ -915,7 +915,7 @@ class ScreenTests(unittest.TestCase):
     @staticmethod
     def texts(at):
         return [e.value.replace("\\$", "$") for e in (*at.markdown, *at.subheader, *at.caption, *at.info, *at.warning,
-                                                      *at.success)]
+                                                      *at.success)] + fx.messages(at)
 
     def reach_coverage(self, at):
         self.save(at, "Yes, each sub-customer is a job")
@@ -931,7 +931,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(["Yes, I checked", "No, something is missing", "Not sure"], radio.options)
         texts = self.texts(at)
         self.assertIn("Expenses › Labor (Expenses): 1 entry, $900.00 in all · you said: job costs", texts)
-        self.assertTrue(any(t.startswith("\"I checked the QuickBooks export settings") for t in texts))
+        self.assertTrue(any(t.startswith("\"I checked the report's export settings") for t in texts))
         self.assertIn(qf.COVERAGE_NOT_YET, texts)
         self.assertIn(qf.RELIANCE, texts)
         self.assertIsNone(at.session_state["answers"].coverage)
@@ -940,7 +940,7 @@ class ScreenTests(unittest.TestCase):
         at = self.start()
         self.reach_coverage(at)
         self.save(at, "Yes, I checked")
-        self.assertIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
         self.assertEqual(qf.COVERAGE_YES, at.session_state["answers"].coverage.choice)
         review = next(e for e in at.expander if e.label.startswith("Your answers"))
         change = [b for b in review.button if b.label == "Change"][-1]  # the coverage answer, the latest
@@ -948,15 +948,15 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("**Changing an earlier answer.** You said: Yes, I checked", self.texts(at))
         self.save(at, "No, something is missing")
         self.assertEqual(qf.COVERAGE_NO, at.session_state["answers"].coverage.choice)
-        self.assertNotIn(qf.COVERAGE_CONFIRMED, [s.value for s in at.success])
-        self.assertIn(qf.COVERAGE_SAID_MISSING, [w.value for w in at.warning])
+        self.assertNotIn(qf.COVERAGE_CONFIRMED, fx.messages(at))
+        self.assertIn(qf.COVERAGE_SAID_MISSING, fx.messages(at))
 
     def test_not_sure_leaves_it_open_and_on_needs_a_check(self):
         at = self.start()
         self.reach_coverage(at)
         self.save(at, "Not sure")
         self.assertIsNone(at.session_state["answers"].coverage)
-        self.assertIn(qf.COVERAGE_NOT_YET, [i.value for i in at.info])
+        self.assertIn(qf.COVERAGE_NOT_YET, fx.messages(at))
         review = next(e for e in at.expander if e.label.startswith("Your answers"))
         self.assertIn(f"{COVERAGE_TITLE} (skipped)", [m.value for m in review.markdown])
 

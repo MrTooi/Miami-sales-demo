@@ -358,7 +358,7 @@ class QuestionTests(unittest.TestCase):
         question = questions[0]
         self.assertEqual(JOB_COSTS_TITLE, question.title)
         self.assertEqual(["Yes, I checked", "All of them are in this report, but some are booked to overhead, not to "
-                          "their jobs", "Not sure, or some may be missing (not entered yet, or not in QuickBooks)"],
+                          "their jobs", "Not sure, or some may be missing (not entered yet, or not in my books)"],
                          [c.label for c in question.choices])
         for line in ("Customer X (fictional) › Kitchen: sales $4,500.00, job costs $1,500.00",
                      "Customer Y (fictional) › Patio: sales $1,200.00, job costs $880.00", "Overhead: $450.00",
@@ -450,7 +450,7 @@ class ScreenTests(unittest.TestCase):
         texts = [m.value.replace("\\$", "$") for m in at.markdown]
         self.assertIn("Customer Y (fictional) › Patio: sales $1,200.00, job costs $800.00", texts)
         save(at, "Yes, I checked")  # job costs
-        self.assertIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         review = next(e for e in at.expander if e.label.startswith("Your answers"))
         self.assertTrue(review.label.startswith("Your answers (5)"), review.label)
         self.assertIn(f"{JOB_COSTS_TITLE} → Yes, I checked", [m.value for m in review.markdown])
@@ -458,7 +458,7 @@ class ScreenTests(unittest.TestCase):
         # The first account changed to "mixed": its entries are no longer counted as job costs, so the list changes.
         [b for b in review.button if b.label == "Change"][1].click().run()
         save(at, "Mixed: some entries are for jobs, some are overhead (I'll answer them one by one)")
-        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, [s.value for s in at.success])
+        self.assertNotIn(qf.JOB_COSTS_CONFIRMED, fx.messages(at))
         review = next(e for e in at.expander if e.label.startswith("Your answers"))
         self.assertTrue(review.label.startswith("Your answers (4)"), review.label)  # the old J1 answer isn't counted
         listed = [m.value for m in review.markdown]

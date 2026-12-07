@@ -624,10 +624,15 @@ class TrialPageTests(unittest.TestCase):
         self.assertFalse(at.exception, at.exception)
         return at, register
 
-    def test_trial_mode_shows_samples_only_and_a_log_out_button(self):
+    def test_trial_mode_shows_no_example_shops_and_a_log_out_button(self):
         at, register = self.run_page()
         self.assertIn("Private MargenX trial", at.info[0].value)
-        self.assertIn("made-up sample files", at.info[0].value)
+        self.assertIn(ta.SAMPLES_ONLY_NOTE, at.info[0].value)  # this copy can't take reports yet: said plainly
+        self.assertNotIn("sample", at.info[0].value)
+        self.assertEqual([], [r.label for r in at.radio])  # no "Which made-up files?" choice
+        shown = " ".join(m.value for m in at.markdown)
+        self.assertNotIn('class="mx-metric"', shown)  # no results of any shop
+        self.assertNotIn('class="mx-title"', shown)
         forms = [m.value for m in at.markdown if m.value.startswith('<form class="mx-logout"')]
         self.assertEqual([f'<form class="mx-logout" method="post" action="{ta.LOGOUT_PATH}">'
                           '<button type="submit">Log out</button></form>'], forms)
@@ -701,18 +706,27 @@ class TrialPageTests(unittest.TestCase):
         self.assertIn("Private MargenX trial", at.info[0].value)
         self.assertEqual(0, len([w for w in at.warning if "Pilot session" in w.value]))
 
-    def test_end_session_in_the_trial_talks_about_the_trial_only(self):
+    def test_end_session_in_the_trial_is_a_form_the_gate_answers(self):
+        """Uploads PR: End session posts to the gate (END_PATH), which ends the whole MargenX process; there is
+        no Streamlit button for it, so it works even while the page is busy."""
+        at, _ = self.run_page()
+        self.assertEqual([], [b for b in at.button if b.label.startswith("End session")])
+        forms = [m.value for m in at.markdown if m.value.startswith('<form class="mx-logout mx-end"')]
+        self.assertEqual(1, len(forms))
+        self.assertIn(f'action="{ta.END_PATH}"', forms[0])
+
+    def test_after_a_replacement_the_page_says_the_session_was_ended_once(self):
         _, patches = self.page()
         with contextlib.ExitStack() as stack:
             for p in patches:
                 stack.enter_context(p)
             at = AppTest.from_file(PAGE, default_timeout=30)
+            at.query_params["ended"] = "1"
             at.run()
-            next(b for b in at.button if b.label.startswith("End session")).click().run()
         self.assertFalse(at.exception, at.exception)
         message = at.success[0].value
-        self.assertIn("Session ended", message)
-        for laptop_words in ("laptop", "Ctrl", "stop MargenX", "upload"):
+        self.assertIn("Your session was ended", message)
+        for laptop_words in ("laptop", "Ctrl", "stop MargenX"):
             self.assertNotIn(laptop_words, message)
 
     def test_the_laptop_pilot_has_no_log_out_button(self):

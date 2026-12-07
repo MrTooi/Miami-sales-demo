@@ -118,9 +118,9 @@ NOT_SURE_ACCOUNT = "not sure"
 ACCOUNT_USES = (JOB_COSTS_ACCOUNT, OVERHEAD_ACCOUNT, MIXED_ACCOUNT, NOT_SURE_ACCOUNT)
 
 CROSS_CHECK_REPORT = "Sales by Customer Detail"
-NO_FILTER_YET = ("Sales by Customer Detail can be used as the cross-check, but a filter QuickBooks doesn't print can't be "
-                 "seen in the files: confirm both were exported for the whole business, with no filter (all customers, "
-                 "all accounts), before a job's profit can be Complete.")
+NO_FILTER_YET = ("Sales by Customer Detail can be used as the cross-check, but a filter that isn't printed in a "
+                 "report can't be seen in the files: confirm both were exported for the whole business, with no "
+                 "filter (all customers, all accounts), before a job's profit can be Complete.")
 ONE_REPORT = ("One report alone can't make a job's profit Complete: a second report has to cross-check its "
               "sales first (issue #128, S3).")
 
@@ -133,18 +133,18 @@ COVERAGE_NOT_YET = ("You haven't confirmed yet that this Profit and Loss Detail 
                     "and costs, with no filters. A filter can leave out an account or transactions without showing in "
                     f"the file, so every figure needs a check: {MISSING_UNKNOWN}.")
 COVERAGE_SAID_MISSING = ("You said something is missing from this Profit and Loss Detail, so every figure needs a "
-                         f"check: {MISSING_UNKNOWN}. Export it again from QuickBooks for the whole business, with no "
-                         "filters, and upload that file.")
+                         f"check: {MISSING_UNKNOWN}. Export it again from your bookkeeping software for the whole "
+                         "business, with no filters, and upload that file.")
 COVERAGE_CONTRADICTED = ("A Sales by Customer Detail you uploaded has sales that aren't in this Profit and Loss Detail, "
                          "so it may not "
                          "include your whole business, even though you confirmed it does. Every figure needs a check: "
                          f"{MISSING_UNKNOWN}. Export both reports again for the whole business, with no filters.")
 COVERAGE_CONFIRMED = "Coverage confirmed by you for this file."
-RELIANCE = ("MargenX calculates figures from your uploaded reports and your answers. QuickBooks exports may not reveal "
-            "filters that excluded accounts or transactions. We therefore ask you to check the export settings and "
-            "confirm its coverage. Complete means our required checks and confirmations are satisfied; it does not "
-            "guarantee that nothing was omitted or incorrectly recorded in QuickBooks. If you are unsure, choose Not "
-            "sure.")
+RELIANCE = ("MargenX calculates figures from your uploaded reports and your answers. Bookkeeping exports may not "
+            "reveal filters that excluded accounts or transactions. We therefore ask you to check the export settings"
+            " and confirm its coverage. Complete means our required checks and confirmations are satisfied; it does "
+            "not guarantee that nothing was omitted or incorrectly recorded in your books. If you are unsure, choose "
+            "Not sure.")
 
 # The owner's job-cost confirmation (J1-J4 in the docstring: the labor-gap plan v3 on issue #128).
 JOB_COSTS_ON_JOBS = "on jobs"  # "Yes, I checked"
@@ -164,8 +164,8 @@ def coverage_statement(report: qp.ProfitAndLossDetail) -> str:
     """The exact words the owner confirms, with this report's dates and basis (the reviewer's wording). An answer is
     used only for these exact words: a narrower question answered before can never stand in for it."""
     layout = report.layout
-    return ("I checked the QuickBooks export settings and this account list. This Profit and Loss Detail includes the "
-            f"whole business's income and costs recorded in QuickBooks for {layout.period}, on "
+    return ("I checked the report's export settings and this account list. This Profit and Loss Detail includes the "
+            f"whole business's income and costs recorded in my books for {layout.period}, on "
             f"{layout.basis.lower()} basis, with no filters excluding accounts or transactions. All cost accounts "
             "with activity in this period are included.")
 
@@ -176,8 +176,8 @@ def job_costs_statement(report: qp.ProfitAndLossDetail, jobs_on: bool, choice: s
     for these exact words."""
     layout = report.layout
     unit = "job" if jobs_on else "customer"
-    common = ("I checked this list against QuickBooks. Every cost of work for customers that belongs in this "
-              f"{layout.basis.lower()} reporting period ({layout.period}) is entered in QuickBooks, dated in that "
+    common = ("I checked this list against my books. Every cost of work for customers that belongs in this "
+              f"{layout.basis.lower()} reporting period ({layout.period}) is entered in my books, dated in that "
               "period, and is in this Profit and Loss Detail: crew pay and payroll, materials, subcontractors and any "
               "other job cost, for every " + ("job, including jobs with no sale yet, and for work for a customer "
                                               "that isn't on a job" if jobs_on else
@@ -942,8 +942,8 @@ class _Builder:
         if self.job_costs == JOB_COSTS_ON_JOBS:
             words.append("your confirmation that every job cost for these dates is in this report and on its "
                          + ("job" if self.jobs_on else "customer"))
-        return (f"Within QuickBooks' Profit and Loss Detail for {layout.company}, {layout.period}, "
-                f"{layout.basis.lower()} basis. A filter QuickBooks doesn't print in the file can't be seen, so "
+        return (f"Within the Profit and Loss Detail for {layout.company}, {layout.period}, "
+                f"{layout.basis.lower()} basis. A filter that isn't printed in the file can't be seen, so "
                 "this isn't proof the report covers the whole business"
                 + (", beyond " + " and ".join(words) + "." if words else "."))
 

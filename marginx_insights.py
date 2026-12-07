@@ -61,6 +61,9 @@ class Insight:
     level: str   # "loss", "warn" or "info"
     title: str
     detail: str
+    # What the line is about, for the app's buttons (Got it, Fix it): its kind and the job number or customer it is
+    # about, never its display words (two lines can read alike). Display metadata only: no figure depends on it.
+    key: str = ""
 
 
 def period_text(report: ProfitReport) -> str:
@@ -209,7 +212,7 @@ def _thin_biggest_customer(report: ProfitReport) -> Insight | None:
         title = f"Of customers with complete figures, {biggest.customer} is the biggest, but keeps only {share}%"
         detail += (" Customers whose figures still need a check aren't compared, so another customer may be "
                    "bigger.")
-    return Insight("warn", title, detail)
+    return Insight("warn", title, detail, f"thin-customer:{biggest.customer}")
 
 
 def attention(report: ProfitReport) -> list[Insight]:
@@ -220,14 +223,14 @@ def attention(report: ProfitReport) -> list[Insight]:
     # A complete job's loss is confirmed by its records.
     for job in sorted((j for j in losing if j.status == "complete"), key=lambda j: (j.contribution, j.job_id)):
         detail = f"Sold for {money(job.sales)}, cost {money(job.total_costs)}." + _price_sentence(job, usual)
-        items.append(Insight("loss", f"{job_name(job)} lost {money(-job.contribution)}", detail))
+        items.append(Insight("loss", f"{job_name(job)} lost {money(-job.contribution)}", detail, f"loss:{job.job_id}"))
     # A job that needs a check only shows a loss so far: a missing sale or cost could change it either way.
     possible = sorted((j for j in losing if j.status != "complete"), key=lambda j: (j.contribution, j.job_id))
     for job in possible:
         why = " ".join(job.reasons) if job.reasons else "Some of its records are missing."
         items.append(Insight("warn", f"{job_name(job)} may have lost {money(-job.contribution)}",
                              f"The rows MargenX could read show sold for {money(job.sales)}, cost "
-                             f"{money(job.total_costs)}. Not confirmed: {why}"))
+                             f"{money(job.total_costs)}. Not confirmed: {why}", f"possible:{job.job_id}"))
     # Complete jobs that made money but kept less than half the usual margin.
     if usual is not None and usual > 0:
         thin_jobs = sorted((j for j in report.jobs if j.status == "complete" and j.sales > 0
@@ -236,7 +239,7 @@ def attention(report: ProfitReport) -> list[Insight]:
         for job in thin_jobs[:MAX_THIN_JOBS]:
             items.append(Insight("warn", f"{job_name(job)} kept only {percent(job.contribution, job.sales)}%",
                                  f"Sold for {money(job.sales)}, cost {money(job.total_costs)}."
-                                 + _price_sentence(job, usual)))
+                                 + _price_sentence(job, usual), f"thin-job:{job.job_id}"))
     thin = _thin_biggest_customer(report)
     if thin:
         items.append(thin)
@@ -244,22 +247,24 @@ def attention(report: ProfitReport) -> list[Insight]:
     for job in to_check[:MAX_CHECK_ITEMS]:
         reason = job.reasons[0] if job.reasons else "Some of its costs are missing."
         items.append(Insight("warn", f"{job_name(job)} needs a check",
-                             f"{reason} Its {money(job.contribution)} may not be the full picture."))
+                             f"{reason} Its {money(job.contribution)} may not be the full picture.",
+                             f"check:{job.job_id}"))
     if len(to_check) > MAX_CHECK_ITEMS:
-        items.append(Insight("warn", f"{len(to_check) - MAX_CHECK_ITEMS} more jobs need a check",
-                             "See the job list below for the reasons."))
+        more = len(to_check) - MAX_CHECK_ITEMS
+        items.append(Insight("warn", f"{more} more {'job needs' if more == 1 else 'jobs need'} a check",
+                             "See the job list below for the reasons.", "more-check"))
     missing = [j for j in report.jobs if j.status == "unavailable"]
     if missing:
         items.append(Insight("info", f"{len(missing)} job{'s' if len(missing) != 1 else ''} without a figure yet",
                              ("They have no sales or no costs in these files, so no profit is shown for them and they "
                               "aren't in 'Left after job costs'." if len(missing) != 1 else
                               "It has no sales or no costs in these files, so no profit is shown for it and it "
-                              "isn't in 'Left after job costs'.")))
+                              "isn't in 'Left after job costs'."), "no-figure"))
     if report.unlinked_sales_lines:
         items.append(Insight("warn", f"{money(report.unlinked_sales)} of sales have no job number",
                              "They're in your sales but not in any job's figure. Add the job number in your "
-                             "invoicing software to see what those jobs left you."))
+                             "invoicing software to see what those jobs left you.", "unlinked-sales"))
     if report.unlinked_job_cost_lines:
         items.append(Insight("warn", f"{money(report.unlinked_job_costs)} of costs aren't linked to a job",
-                             "If some belong to jobs, those jobs' figures are too high."))
+                             "If some belong to jobs, those jobs' figures are too high.", "unlinked-costs"))
     return items

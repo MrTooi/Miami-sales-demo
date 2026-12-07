@@ -147,6 +147,12 @@ def screen_problems(html: str, want: shops.Answer, seed) -> list[str]:
     expect_card("Sales", shops.shown_money(want.total_sales))
     # No figure at all, or no complete job: a dash on that card, never $0.
     expect_card("Left after job costs", shops.shown_money(want.left) if want.jobs_with_figure else "—")
+    # Green above $0 and red below, whatever the status (the owner's choice, 2026-11-30); a dash is never coloured.
+    left_class = re.search(r'<div class="l">Left after job costs</div><div class="v ([^"]*)">', html)
+    left_tone = "" if not want.jobs_with_figure or want.left == 0 else ("green" if want.left > 0 else "red")
+    if left_class is None or left_class.group(1) != left_tone:
+        found.append(f"seed {seed}: on screen, Left after job costs colour "
+                     f"{left_class.group(1) if left_class else None!r}, expected {left_tone!r}")
     expect_card("Jobs losing money", f"{want.losing} of {want.complete_jobs}" if want.complete_jobs else "—")
     # Profit margin: what's left over the sales of the same jobs, never a margin made up from nothing.
     figure_sales = sum(j.sales for j in want.jobs.values() if j.contribution is not None)
@@ -167,8 +173,12 @@ def screen_problems(html: str, want: shops.Answer, seed) -> list[str]:
         if block is None:
             found.append(f"seed {seed}: on screen, job {job_id} is missing")
             continue
-        amount = re.search(r'<div class="a[^"]*">([^<]*)', block).group(1)
+        tone, amount = re.search(r'<div class="a([^"]*)">([^<]*)', block).groups()
         figure = expected.contribution
+        # Green above $0 and red below, whatever the status (the owner's choice); the status tag is checked below.
+        want_tone = "" if figure is None or figure == 0 else (" pos" if figure > 0 else " neg")
+        if tone != want_tone:
+            found.append(f"seed {seed}: on screen, job {job_id} amount colour {tone!r}, expected {want_tone!r}")
         if amount != ("—" if figure is None else shops.shown_money(figure)):
             found.append(f"seed {seed}: on screen, job {job_id} shows {amount!r}, expected "
                          f"{'—' if figure is None else shops.shown_money(figure)!r}")
@@ -202,8 +212,12 @@ def screen_problems(html: str, want: shops.Answer, seed) -> list[str]:
             continue
         share = shops.shown_percent(expected.contribution, expected.sales)
         margin = "—" if share is None else f"{share}%" + ("" if expected.status == "complete" else " so far")
+        # Green above $0 whatever the status (the owner's choice, 2026-11-30); a loss is red through the row's
+        # "loss" class. The "Needs a check" note below must still match the status.
+        good = " pos" if expected.contribution > 0 else ""
         text = (f'<div>{shops.shown_money(expected.sales)}</div>'
-                f'<div class="lft">{shops.shown_money(expected.contribution)}</div><div class="mg">{margin}</div>')
+                f'<div class="lft{good}">{shops.shown_money(expected.contribution)}</div>'
+                f'<div class="mg{good if share is not None else " none"}">{margin}</div>')
         if text not in block:
             found.append(f"seed {seed}: on screen, customer {name}: expected {text!r}")
         if ('<small class="chk">Needs a check</small>' in block) != (expected.status == "provisional"):

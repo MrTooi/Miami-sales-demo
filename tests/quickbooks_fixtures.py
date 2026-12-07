@@ -245,3 +245,40 @@ def sbcd_rows(customers, *, company=COMPANY, period=PERIOD, footer=FOOTER, row4=
     body.append(total("TOTAL", everything))
     head = [[company], ["Sales by Customer Detail"], [period], row4 or [], list(columns or SBCD_COLUMNS)]
     return [*head, *body, [], [], [], [footer]]
+
+
+# -- Reading the results screen (quickbooks_results) as a person sees it, in AppTest ------------------------------
+
+def visible(value: str) -> str:
+    """One element's text as shown: HTML tags dropped and entities read, and Markdown's "\\$" read as "$"."""
+    import html as _html
+    value = value.replace("\\$", "$")
+    if value.lstrip().startswith("<"):
+        value = _html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", value))).strip()
+    return value
+
+
+def page_text(at) -> str:
+    """Every message, caption and card on the page, as text, in one string."""
+    elements = [*at.markdown, *at.subheader, *at.caption, *at.info, *at.warning, *at.error, *at.success]
+    return " | ".join(visible(e.value) for e in elements)
+
+
+def headline(at) -> str:
+    """The results' one-sentence headline (the status card)."""
+    card = next(m.value for m in at.markdown if m.value.startswith('<div class="mx-status'))
+    return visible("<div>" + re.search(r"</div><div>(.*)</div></div>$", card).group(1))  # the words, not the icon
+
+
+def messages(at) -> list[str]:
+    """Each message on its own: Streamlit's success, info and warning boxes, and each line of "What needs your
+    attention" (its note, the confirmations, the losses and every reason), as text."""
+    import html as _html
+    out = [e.value for e in (*at.success, *at.info, *at.warning)]
+    for m in at.markdown:
+        if "mx-attn" in m.value:  # the static card, or the app's note
+            out += [_html.unescape(t) for t in re.findall(r'<div class="(?:t chk|c|mx-attn-note)">(.*?)</div>',
+                                                         m.value)]
+        elif m.value.startswith('<div class="mx-item">'):  # a line of the app's attention box
+            out += [_html.unescape(t) for t in re.findall(r'<div class="t">(.*?)</div>', m.value)]
+    return out

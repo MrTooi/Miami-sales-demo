@@ -426,8 +426,8 @@ def reconcile(layout: qlayouts.ReportLayout, source: str, sheet: str = "") -> Sa
             reason = (f"Its amount '{amount_text.strip()}' isn't an exact number of cents, so it can't be counted."
                       if amount_text.strip() else "Its amount is blank, so it can't be counted.")
         elif when is None:
-            reason = (f"Its date '{raw(cells, 'Transaction date').strip()}' isn't written the way QuickBooks writes "
-                      "dates (MM/DD/YYYY), so whether it's in the report's period can't be told.")
+            reason = (f"Its date '{raw(cells, 'Transaction date').strip()}' isn't written as a "
+                      "date (MM/DD/YYYY), so whether it's in the report's period can't be told.")
         elif not layout.in_period(when):
             reason = f"It's dated {when:%m/%d/%Y}, outside the report's period ({layout.period})."
         elif customer is None:
@@ -495,12 +495,12 @@ def read_sales_by_customer_detail(name: str, data: bytes) -> SalesByCustomerDeta
     reason the upload page gives, when the file isn't exactly the layout MargenX knows. The upload page calls it through
     quickbooks_upload, only for a file already recognised."""
     if not name.lower().endswith(".xlsx") or not data.startswith(b"PK\x03\x04"):
-        raise ji.IntakeError("MargenX reads QuickBooks' Sales by Customer Detail only as an Excel (.xlsx) file.")
+        raise ji.IntakeError("MargenX reads the Sales by Customer Detail only as an Excel (.xlsx) file.")
     sheet, table = ji._xlsx_sheet(data)
     found = qlayouts.recognise_sales_by_customer_detail(table, is_xlsx=True)
     if found.layout is None:
         raise ji.IntakeError(qlayouts.quickbooks_refusal(table, ji.MAX_TITLE_LINES, is_xlsx=True)
-                             or "This isn't QuickBooks' Sales by Customer Detail report.")
+                             or "This isn't a Sales by Customer Detail report.")
     import dataclasses
     import hashlib
     return dataclasses.replace(reconcile(found.layout, name, sheet), file_digest=hashlib.sha256(data).hexdigest())

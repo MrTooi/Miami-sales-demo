@@ -214,6 +214,14 @@ class AttentionTests(unittest.TestCase):
         titles = [i.title for i in mi.attention(report_from(invoices, costs))]
         self.assertEqual(4, sum(1 for t in titles if "need" in t))
         self.assertIn("2 more jobs need a check", titles)
+        # One over the limit is said in the singular.
+        invoices = b"Invoice,Date,Customer,Job,Amount\n" + b"".join(
+            f"I-{n},10/01/2026,A,J-{n},100.00\n".encode() for n in range(1, 5))
+        costs = b"Bill,Date,Vendor,Job,Type,Amount\n" + b"".join(
+            f"B-{n},10/01/2026,Paper,J-{n},Materials,10.00\n".encode() for n in range(1, 5))
+        titles = [i.title for i in mi.attention(report_from(invoices, costs))]
+        self.assertIn("1 more job needs a check", titles)
+        self.assertNotIn("1 more jobs need a check", titles)
 
 
 class ExactMarginTests(unittest.TestCase):

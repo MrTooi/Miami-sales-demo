@@ -126,9 +126,9 @@ class CogsInvoiceRegressionTests(unittest.TestCase):
     def test_the_report_itself_is_refused_before_the_old_reader_sees_it(self):
         # Step 2 recognises the Excel layout but still refuses it: its lines aren't read until steps 3-4.
         for name, data, says in (
-                ("pnl.xlsx", xlsx(PNL_REPORT), "This is QuickBooks' Profit and Loss Detail report for Biscayne "
+                ("pnl.xlsx", xlsx(PNL_REPORT), "This is the Profit and Loss Detail report for Biscayne "
                                                "Landscaping (fictional) (January 1-October 26, 2026, accrual basis)"),
-                ("pnl.csv", csv_bytes(PNL_REPORT), "This looks like a QuickBooks report (it has the title 'Profit "
+                ("pnl.csv", csv_bytes(PNL_REPORT), "This looks like a bookkeeping report (it has the title 'Profit "
                                                    "and Loss Detail'), but it isn't exactly in the layout")):
             with self.subTest(name), self.assertRaises(ji.IntakeError) as caught:
                 ji.read_file(name, data)
@@ -164,7 +164,7 @@ class CogsInvoiceRegressionTests(unittest.TestCase):
         # The report goes to the QuickBooks flow, which never mixes it with another cost file (the switch-on of
         # #128): no figure is shown until one of them is removed. The report alone: tests/test_quickbooks_upload.py.
         errors = " ".join(e.value for e in at.error)
-        self.assertIn("A QuickBooks Profit and Loss Detail already has your sales and your costs", errors)
+        self.assertIn("A Profit and Loss Detail already has your sales and your costs", errors)
         self.assertEqual([], at.dataframe)
         markdown = " ".join(m.value for m in at.markdown)
         self.assertNotIn("Here's where your money was made", markdown)
@@ -246,7 +246,7 @@ class ProfitAndLossRuleTests(unittest.TestCase):
             with self.subTest(path=path, kind=kind):
                 outcome = self.classify(path, kind)
                 self.assertEqual(qr.NOT_RESOLVED, outcome.counts_as)
-                self.assertIn("money QuickBooks hasn't matched to an invoice or a bill", outcome.reason)
+                self.assertIn("money that hasn't been matched to an invoice or a bill", outcome.reason)
 
     def test_other_income_and_other_expenses_wait_for_the_owner(self):
         for path in (("Other Income", "Interest earned"), ("Other Expenses", "Penalties")):
@@ -278,7 +278,7 @@ class ProfitAndLossRuleTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 outcome = self.classify(path, kind, "-200.00")
                 self.assertEqual(qr.NOT_RESOLVED, outcome.counts_as)
-                self.assertIn("hasn't tested how QuickBooks posts it yet", outcome.reason)
+                self.assertIn("hasn't tested how this type is recorded yet", outcome.reason)
 
     def test_no_line_is_ever_dropped_because_of_its_type(self):
         # S9: every type, in every section, with any sign, is a sale, a cost or not resolved. A sale or a
@@ -354,7 +354,7 @@ class SalesByCustomerRuleTests(unittest.TestCase):
 
 
 class QuickBooksLookAlikeTests(unittest.TestCase):
-    """S2: a file that looks like a QuickBooks report never reaches the reader for plain lists."""
+    """S2: a file that looks like a bookkeeping report never reaches the reader for plain lists."""
 
     def refusal(self, rows, name="file.csv"):
         data = xlsx(rows) if name.endswith(".xlsx") else csv_bytes(rows)
@@ -368,7 +368,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
                 with self.subTest(title=rows[1][0], name=name):
                     reason = self.refusal(rows, name)
                     if name.endswith(".xlsx"):  # recognised (steps 2 and 5a): read only by its own flow on the page
-                        self.assertIn("MargenX reads it as a QuickBooks report, never as a list of sales or costs", reason)
+                        self.assertIn("MargenX reads it as a bookkeeping report, never as a list of sales or costs", reason)
                     else:
                         self.assertIn(f"it has the title '{rows[1][0]}'", reason)
                     self.assertIn("othing from this file was used", reason)
@@ -406,7 +406,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
                 with self.subTest(sign, name=name):
                     self.assertIn(f"it has {sign}", self.refusal(rows, name))
         # The older entry point refuses too.
-        with self.assertRaisesRegex(ji.IntakeError, "looks like a QuickBooks report"):
+        with self.assertRaisesRegex(ji.IntakeError, "looks like a bookkeeping report"):
             ji.read_csv(csv_bytes(cases["the row 'Gross Profit'"]))
 
     def test_a_title_sharing_its_row_with_other_cells_still_refuses_the_file(self):
@@ -418,7 +418,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
             for name in ("file.csv", "file.xlsx"):
                 with self.subTest(title=title, name=name):
                     reason = self.refusal([title, *plain], name)
-                    self.assertIn("This looks like a QuickBooks report (it has the title", reason)
+                    self.assertIn("This looks like a bookkeeping report (it has the title", reason)
         for name in ("list.csv", "list.xlsx"):
             with self.subTest("transaction list", name=name):
                 reason = self.refusal([["Transaction List by Customer", "Example shop (fictional)"], *plain], name)
@@ -444,7 +444,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
             for name in ("file.csv", "file.xlsx"):
                 with self.subTest(sign, name=name):
                     self.assertIn(f"it has {sign}", self.refusal(rows, name))
-            with self.subTest(sign, name="read_csv"), self.assertRaisesRegex(ji.IntakeError, "looks like a QuickBooks report"):
+            with self.subTest(sign, name="read_csv"), self.assertRaisesRegex(ji.IntakeError, "looks like a bookkeeping report"):
                 ji.read_csv(csv_bytes(rows))
 
     def test_repeated_spaces_never_hide_a_sign(self):
@@ -460,7 +460,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
                       ["INV-1", "10/02/2026", "Bakery (fictional)", "Invoice", "1001", "40.00"]]):
             for name in ("file.csv", "file.xlsx"):
                 with self.subTest(rows=rows[0], name=name):
-                    self.assertIn("looks like a QuickBooks report", self.refusal(rows, name))
+                    self.assertIn("looks like a bookkeeping report", self.refusal(rows, name))
         with self.assertRaisesRegex(ji.IntakeError, "Transaction List by Customer"):
             ji.read_file("list.csv", csv_bytes([["Transaction  List by  Customer"], *plain]))
 
@@ -479,7 +479,7 @@ class QuickBooksLookAlikeTests(unittest.TestCase):
                 ["Total for Coral Cafe (fictional)", None, None, None, None, 900.0]]
         for name in ("variant.xlsx", "variant.csv"):
             with self.subTest(name):
-                self.assertIn("This looks like a QuickBooks report", self.refusal(rows, name))
+                self.assertIn("This looks like a bookkeeping report", self.refusal(rows, name))
 
     def test_plain_files_are_not_mistaken_for_quickbooks(self):
         samples = Path(__file__).resolve().parents[1] / "sample_data" / "marginx"

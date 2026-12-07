@@ -20,7 +20,10 @@ spec.loader.exec_module(build)
 ALLOWED_TAGS = {"title", "meta", "style", "main", "div", "span", "b", "small", "h3", "table", "tr", "td",
                 "details", "summary", "i", "img"}
 ALLOWED_ATTRIBUTES = {"name", "content", "class", "style",  # meta, classes, inline styles
-                      "src", "alt"}  # the embedded logo, checked below
+                      "src", "alt",  # the embedded logo, checked below
+                      # The ⓘ on a card (the design touch-up): focusable by keyboard or a tap, with plain-text words.
+                      # None of these runs anything or loads anything.
+                      "tabindex", "role", "aria-label", "title"}
 # The only image allowed: the MargenX logo embedded as PNG data, so it loads nothing from outside.
 LOGO_DATA = "data:image/png;base64,"
 
@@ -98,8 +101,9 @@ class DemoPageTests(unittest.TestCase):
             self.assertIn(f'<td>Sold for</td><td class="r">{mi.money(job.sales)}</td>', block)
         for customer in report.customers:
             block = next(b for b in blocks if f'<div class="n">{customer.customer}<' in b)
-            for job_id in customer.jobs:
-                self.assertIn(f"· {job_id}</td>", block)
+            for job_id in customer.jobs:  # each job's own breakdown, inside the customer (the full breakdown)
+                self.assertRegex(block, rf'<div class="sub">[^<]* · {re.escape(job_id)}( <span|</div>)')
+            self.assertIn('<div class="sub ctot">Customer total', block)
 
     def test_contractor_and_custom_shop_pages(self):
         for shop, title, what, finding in (

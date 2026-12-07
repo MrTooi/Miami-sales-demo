@@ -192,32 +192,37 @@ class ScreenTests(unittest.TestCase):
         at = AppTest.from_file(PAGE, default_timeout=30)
         at.run()
         self.assertFalse(at.exception, at.exception)
-        # The automated review of 9234135 (warning): the order itself, as shown on the page.
-        shown = [(kind, value) for kind, value in walk(at.main) if kind in ("subheader", "markdown", "caption")]
+        # The automated review of 9234135 (warning): the order itself, as shown on the page. The questions come first
+        # (their subheaders), then the results: the headline, the figures, what needs attention, customers, jobs, and
+        # the details folded away.
+        shown = [(kind, fx.visible(value)) for kind, value in walk(at.main) if kind in ("subheader", "markdown",
+                                                                                         "caption")]
         after_questions = shown[[i for i, (kind, _) in enumerate(shown) if kind == "subheader"][-1]:]
         order = [next(i for i, (_, value) in enumerate(after_questions) if value.startswith(start))
-                 for start in ("After job costs,", "**Your business**", "**By customer**", "**What's missing**",
-                               "Within QuickBooks' Profit and Loss Detail")]
+                 for start in ("! After job costs,", "Sales ", "What needs your attention", "MargenX calculates figures",
+                               "Customers, by what they leave you", "**Your business**",
+                               "Within the Profit and Loss Detail")]
         self.assertEqual(sorted(order), order)
         bare = [v for v in [e.value for e in (*at.markdown, *at.subheader, *at.caption, *at.success, *at.warning)]
-                if re.search(r"(?<!\\)\$", v)]
-        self.assertEqual([], bare)  # a bare "$" starts a math formula (found in the browser)
-        headline = at.subheader[-1].value.replace("\\$", "$")
+                if re.search(r"(?<!\\)\$", v) and not v.startswith("<")]
+        self.assertEqual([], bare)  # a bare "$" starts a math formula (found in the browser); HTML isn't Markdown
+        headline = fx.headline(at)
         self.assertTrue(headline.startswith("After job costs,"), headline)
         self.assertIn("isn't final yet", headline)
         company = at.dataframe[0].value
         self.assertEqual(["Figure", "Amount and status"], list(company.columns))
-        texts = [m.value.replace("\\$", "$") for m in at.markdown]
+        attention = fx.visible(next(m.value for m in at.markdown if "mx-attn" in m.value))
         # Three lines, the coverage and job-cost confirmations, and each customer's no-costs reason (J3: none of
         # their costs is sorted yet, so none counts).
-        self.assertIn("**What's missing** (7)", texts)
-        self.assertIn("- Customer X (fictional): no job costs are counted for this customer in this report yet, or "
-                      "they add up to $0 or less (credits included), so its profit may be misstated.", texts)
-        self.assertIn("- $1,000.00 held · Row 16 is a cost, but whether it's a job cost or overhead isn't known yet.",
-                      texts)
+        self.assertTrue(attention.startswith("What needs your attention (7)"), attention)
+        self.assertIn("Customer X (fictional): no job costs are counted for this customer in this report yet, or "
+                      "they add up to $0 or less (credits included), so its profit may be misstated.", attention)
+        self.assertIn("$1,000.00 held · Row 16 is a cost, but whether it's a job cost or overhead isn't known yet.",
+                      attention)
+        self.assertIn(qr.ATTENTION_NOTE, attention)
+        self.assertNotIn(qr.CHECKS_DONE, attention)
         details = next(e for e in at.expander if e.label.startswith("Details:"))
-        self.assertTrue(details.caption[0].value.startswith("Within QuickBooks' Profit and Loss Detail"))
-        self.assertEqual([], [s for s in at.success if s.value == qr.CHECKS_DONE])
+        self.assertTrue(details.caption[0].value.startswith("Within the Profit and Loss Detail"))
 
     def test_everything_answered_shows_jobs_and_says_nothing_is_missing(self):
         # The automated review of 8a41156 (warning): the fully answered screen, rendered.
@@ -234,13 +239,16 @@ class ScreenTests(unittest.TestCase):
         at = AppTest.from_function(page, default_timeout=30)
         at.run()
         self.assertFalse(at.exception, at.exception)
-        headline = at.subheader[0].value.replace("\\$", "$")
+        headline = fx.headline(at)
         self.assertTrue(headline.endswith("made $2,400.00. This figure is Complete for this report."), headline)
         self.assertIn("**By job** (losing money first)", [m.value for m in at.markdown])
         jobs = next(d.value for d in at.dataframe if "Customer › Job" in d.value.columns)
         self.assertEqual("-$600.00 · Complete", jobs.iloc[0]["Profit after job costs"])
-        self.assertIn(qr.CHECKS_DONE, [s.value for s in at.success])
-        self.assertNotIn("**What's missing**", " ".join(m.value for m in at.markdown))
+        attention = fx.visible(next(m.value for m in at.markdown if "mx-attn" in m.value))
+        self.assertIn(qr.CHECKS_DONE, attention)
+        self.assertIn("Job B · Customer Y (fictional) lost $600.00 after job costs", attention)
+        self.assertTrue(attention.startswith("What needs your attention (1)"), attention)  # the loss, nothing held
+        self.assertNotIn(qr.ATTENTION_NOTE, attention)
 
     def test_the_company_name_is_never_read_as_markdown(self):
         def page():
@@ -260,7 +268,9 @@ class ScreenTests(unittest.TestCase):
         at = AppTest.from_function(page, default_timeout=30)
         at.run()
         self.assertFalse(at.exception, at.exception)
-        self.assertIn(r"\!\[x\](https://example.invalid/x.png)", at.subheader[0].value)
+        status = next(m.value for m in at.markdown if m.value.startswith('<div class="mx-status'))
+        self.assertIn("![x](https://example.invalid/x.png) (fictional)", fx.visible(status))  # shown as text
+        self.assertNotIn("<img", " ".join(m.value for m in at.markdown))  # in HTML, never as an image
 
     def test_an_unreadable_amount_stays_visible_through_the_whole_screen(self):
         # The automated review of 1919f66 (warning), carried from PR #144: an amount the report holds that can't be
@@ -285,21 +295,24 @@ class ScreenTests(unittest.TestCase):
         at = AppTest.from_function(page, default_timeout=30)
         at.run()
         self.assertFalse(at.exception, at.exception)
-        headline = at.subheader[0].value.replace("\\$", "$")
+        headline = fx.headline(at)
         self.assertIn("isn't final yet", headline)
         self.assertIn("1 line of unknown amount", headline)
         company = dict(zip(at.dataframe[0].value["Figure"], at.dataframe[0].value["Amount and status"]))
         self.assertIn("1 line of unknown amount held", company["Job costs"])
         self.assertIn("1 line of unknown amount held", company["Profit after job costs"])
-        missing = [m.value.replace("\\$", "$") for m in at.markdown if m.value.startswith("- ")]
-        self.assertTrue(any(m.startswith("- amount unknown held · Row ") for m in missing), missing)
-        self.assertEqual([], [s for s in at.success if s.value == qr.CHECKS_DONE])
+        cards = fx.visible(next(m.value for m in at.markdown if m.value.startswith('<div class="mx-grid">')))
+        self.assertIn("1 line of unknown amount held", cards)  # beside the figure on its card too
+        attention = fx.visible(next(m.value for m in at.markdown if "mx-attn" in m.value))
+        self.assertIn("amount unknown held · Row ", attention)
+        self.assertNotIn(qr.CHECKS_DONE, attention)
 
     def test_the_upload_page_shows_the_results_only_through_the_quickbooks_flow(self):
         root = Path(__file__).resolve().parents[1]
         pages = [root / "app.py", root / "trial_app.py", root / "marginx_pilot.py", *(root / "pages").glob("*.py")]
         self.assertEqual([], [p.name for p in pages if "quickbooks_results" in p.read_text()])
-        self.assertIn("qresults.results_screen(report, answers, check)", (root / "quickbooks_upload.py").read_text())
+        self.assertIn("qresults.results_screen(report, answers, check, questions_key=key)",
+                      (root / "quickbooks_upload.py").read_text())
 
 
 if __name__ == "__main__":

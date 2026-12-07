@@ -110,7 +110,7 @@ class GoodReportTests(unittest.TestCase):
 
     def test_the_plain_list_reader_still_refuses_the_report(self):
         # The upload page reads it through quickbooks_upload instead (tests/test_quickbooks_upload.py).
-        with self.assertRaisesRegex(ji.IntakeError, "MargenX reads it as a QuickBooks report, never as a list"):
+        with self.assertRaisesRegex(ji.IntakeError, "MargenX reads it as a bookkeeping report, never as a list"):
             ji.read_file("report.xlsx", GOOD_BYTES)
 
 
