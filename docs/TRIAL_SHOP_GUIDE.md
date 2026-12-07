@@ -1,6 +1,6 @@
 # Your MargenX trial: one-page guide (DRAFT, issue #131)
 
-**Status: a draft, not given to any shop yet.** It is for shops once trial uploads are switched on (the uploads PR) and every release check has passed. **The QuickBooks menu names below are to be confirmed** against QuickBooks Online at the first fit check, and corrected here before the guide is used. Blanks: `[CLOSEOUT DATE AND TIME, MIAMI]`, `[SUPPORT CONTACT]`, `[REPLY TIME]`.
+**Status: a draft, not given to any shop yet.** It is for shops once trial uploads are switched on (the uploads PR) and every release check has passed. **The QuickBooks® menu names below are to be confirmed** against QuickBooks Online at the first fit check, and corrected here before the guide is used. Blanks: `[CLOSEOUT DATE AND TIME, MIAMI]`, `[SUPPORT CONTACT]`, `[REPLY TIME]`.
 
 ---
 
