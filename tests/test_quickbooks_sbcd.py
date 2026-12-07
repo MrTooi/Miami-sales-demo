@@ -60,7 +60,7 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual((qr.SALES_BY_CUSTOMER_DETAIL, None, None), (found.layout.report, found.layout.period_start,
                                                                      found.layout.period_end))
         self.assertTrue(found.layout.in_period(qp._date("01/01/1999")))  # "All Dates" holds every date
-        with self.assertRaisesRegex(ji.IntakeError, "This is QuickBooks' Sales by Customer Detail report for Biscayne "
+        with self.assertRaisesRegex(ji.IntakeError, "This is the Sales by Customer Detail report for Biscayne "
                                                     r"Landscaping \(fictional\) \(All Dates, accrual basis\)"):
             ji.read_file("sales.xlsx", fx.xlsx(fx.sbcd_rows(customers(), period="All Dates")))
 
@@ -170,7 +170,7 @@ class HeldTests(unittest.TestCase):
         good = S(7, "Invoice", "1006", "Planters", 1, 120)
         for bad, says in ((S(8, "Invoice", "1008", "Pots", 2, 30, amount="65"), "doesn't give its Amount"),
                           (S(8, "Invoice", "1008", "Pots", 2, 30), "outside the report's period"),
-                          (S(8, "Invoice", "1008", "Pots", 2, 30), "isn't written the way QuickBooks writes dates")):
+                          (S(8, "Invoice", "1008", "Pots", 2, 30), "isn't written as a date")):
             with self.subTest(says):
                 if "outside" in says:
                     bad[1] = "11/02/2026"

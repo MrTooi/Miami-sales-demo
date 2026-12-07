@@ -16,7 +16,7 @@ MAX_UNPACKED_BYTES = 25_000_000
 MAX_RATIO = 100  # no part may unpack to more than 100 times its packed size
 
 TOO_BIG = "This file is larger than 5 MB. Export a shorter date range."
-BROKEN = "This file can't be opened as an Excel file (.xlsx). Export it again from QuickBooks as Excel."
+BROKEN = "This file can't be opened as an Excel file (.xlsx). Export it again from your bookkeeping software as Excel."
 TOO_MUCH = "This Excel file is too large inside to read safely. Export a shorter date range."
 
 

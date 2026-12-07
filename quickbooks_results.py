@@ -250,15 +250,15 @@ def missing_holds(figures: qf.Figures) -> list[tuple[str, list[qf.Hold]]]:
 
 QUESTIONS_ANCHOR = "mx-questions"  # the questions' place on the page (quickbooks_upload.show puts it there)
 FIX_HERE = "You can fix this here:"
-FIX_QUICKBOOKS = "Fix it in QuickBooks and export the report again."
+FIX_QUICKBOOKS = "Fix it in your bookkeeping software and export the report again."
 FIX_SECOND_REPORT = ("Add the Sales by Customer Detail for the same dates, next to your Profit and Loss Detail, so "
                      "MargenX can check the sales.")
-FIX_ABOVE = ("Answering the questions above about your costs may fix this. If it doesn't, fix it in QuickBooks and "
-             "export the report again.")
+FIX_ABOVE = ("Answering the questions above about your costs may fix this. If it doesn't, fix it in your "
+             "bookkeeping software and export the report again.")
 FIX_LAST = "Answer the other questions above first; this confirmation comes last."
 HERE, ABOVE, LAST, QUICKBOOKS, SECOND_REPORT = "here", "above", "last", "quickbooks", "second report"
 ATTENTION_NOTE = ("Each figure marked \"Needs a check\" waits on one of these. Answer the questions, or fix the report "
-                  "in QuickBooks and export it again.")
+                  "in your bookkeeping software and export it again.")
 
 
 def status(figure: qf.Figure) -> tuple[bool, str]:

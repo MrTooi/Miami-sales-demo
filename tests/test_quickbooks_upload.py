@@ -127,9 +127,9 @@ class PageTests(unittest.TestCase):
     def test_a_profit_and_loss_detail_alone_asks_its_questions_and_shows_results(self):
         at = page({"pnl.xlsx": made_up_pnl()})
         text = everything(at)
-        self.assertIn("Read as QuickBooks' Profit and Loss Detail for Biscayne Landscaping (fictional) (January "
+        self.assertIn("Read as the Profit and Loss Detail for Biscayne Landscaping (fictional) (January "
                       "1-October 26, 2026, accrual basis): your sales and costs come from it.", text)
-        self.assertEqual("Do you use sub-customers in QuickBooks for jobs?", titles(at)[0])
+        self.assertEqual("Do you use sub-customers for jobs in your books?", titles(at)[0])
         self.assertIn("**Question 1 of 5**", text)  # jobs, two accounts, coverage, job costs
         self.assertIsNone(answer_radio(at).value)  # nothing pre-selected
         headline = fx.headline(at)
@@ -201,7 +201,7 @@ class PageTests(unittest.TestCase):
     def test_a_look_alike_is_still_refused_by_the_reader_for_plain_lists(self):
         at = page({"pnl.xlsx": fx.xlsx(fx.pnl_rows(row4=["Customer: Coral Cafe (fictional)"]))})
         errors = " ".join(e.value for e in at.error)
-        self.assertIn("This file can't be read: This looks like a QuickBooks report (it has the title 'Profit and "
+        self.assertIn("This file can't be read: This looks like a bookkeeping report (it has the title 'Profit and "
                       "Loss Detail'), but it isn't exactly in the layout MargenX knows", errors)
         self.assertEqual([], [r for r in at.radio if r.label == "Your answer"])
         self.assertNotIn("After job costs", " ".join(titles(at)))
@@ -212,7 +212,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("doesn't use other sales or cost files with it: the same money could be counted twice. Remove "
                       "costs.csv", errors)
         self.assertEqual([], titles(at))  # no questions, no results
-        self.assertIn("Not used: MargenX doesn't combine this file with a QuickBooks report", everything(at))
+        self.assertIn("Not used: MargenX doesn't combine this file with a bookkeeping report", everything(at))
         self.assertNotIn("Here's where your money was made", everything(at))
 
     def test_sales_by_customer_detail_alone_asks_for_the_profit_and_loss_detail(self):

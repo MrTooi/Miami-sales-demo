@@ -345,7 +345,7 @@ def answer_everything(at, coverage="Yes, I checked") -> None:
             return
         title = up.titles(at)[0]
         radio = up.answer_radio(at)
-        label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+        label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                  up.NO_FILTER: "Yes, both have no filter", COVERAGE_TITLE: coverage,
                  JOB_COSTS_TITLE: "Yes, I checked"}.get(title)
         up.save(at, label or next(o for o in radio.options if o.startswith("Job costs")))
@@ -490,7 +490,7 @@ class OtherWorkbookTests(unittest.TestCase):
                 break
             title = up.titles(at)[0]
             radio = up.answer_radio(at)
-            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+            label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                      up.NO_FILTER: "Yes, both have no filter", COVERAGE_TITLE: "Yes, I checked",
                      JOB_COSTS_TITLE: "Yes, I checked"}.get(title)
             up.save(at, label or next(o for o in radio.options if o.startswith("Job costs")))
@@ -701,8 +701,8 @@ class AccountListTests(unittest.TestCase):
         report = full_export()
         question = coverage_question(report)
         self.assertEqual(COVERAGE_TITLE, question.title)
-        self.assertEqual("I checked the QuickBooks export settings and this account list. This Profit and Loss Detail "
-                         "includes the whole business's income and costs recorded in QuickBooks for January 1-October "
+        self.assertEqual("I checked the report's export settings and this account list. This Profit and Loss Detail "
+                         "includes the whole business's income and costs recorded in my books for January 1-October "
                          "26, 2026, on accrual basis, with no filters excluding accounts or transactions. All cost "
                          "accounts with activity in this period are included.", question.statement)
         self.assertEqual([("yes", "Yes, I checked"), ("no", "No, something is missing"), (qq.NOT_SURE, "Not sure")],
@@ -931,7 +931,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(["Yes, I checked", "No, something is missing", "Not sure"], radio.options)
         texts = self.texts(at)
         self.assertIn("Expenses › Labor (Expenses): 1 entry, $900.00 in all · you said: job costs", texts)
-        self.assertTrue(any(t.startswith("\"I checked the QuickBooks export settings") for t in texts))
+        self.assertTrue(any(t.startswith("\"I checked the report's export settings") for t in texts))
         self.assertIn(qf.COVERAGE_NOT_YET, texts)
         self.assertIn(qf.RELIANCE, texts)
         self.assertIsNone(at.session_state["answers"].coverage)

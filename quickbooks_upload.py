@@ -111,12 +111,12 @@ ONE_PNL = ("MargenX reads one Profit and Loss Detail at a time, and {count} diff
            "one you want to look at and remove the others.")
 ONE_SBCD = ("MargenX uses one Sales by Customer Detail at a time, to check the sales in the Profit and Loss Detail, "
             "and {count} different ones were uploaded. Keep the one for the same dates and remove the others.")
-NOT_WITH_OTHERS = ("A QuickBooks Profit and Loss Detail already has your sales and your costs, so MargenX doesn't use "
+NOT_WITH_OTHERS = ("A Profit and Loss Detail already has your sales and your costs, so MargenX doesn't use "
                    "other sales or cost files with it: the same money could be counted twice. Remove {names} to see "
-                   "your results, or remove the QuickBooks report to use the other files instead.")
-NOT_WITH_SBCD = ("MargenX also doesn't mix QuickBooks reports with other sales or cost files. Remove {names}, or "
-                 "remove the QuickBooks report to use the other files instead.")
-SBCD_ALONE = ("MargenX uses QuickBooks' Sales by Customer Detail only to check the sales in a Profit and Loss Detail "
+                   "your results, or remove the bookkeeping report to use the other files instead.")
+NOT_WITH_SBCD = ("MargenX also doesn't mix bookkeeping reports with other sales or cost files. Remove {names}, or "
+                 "remove the bookkeeping reports to use the other files instead.")
+SBCD_ALONE = ("MargenX uses the Sales by Customer Detail only to check the sales in a Profit and Loss Detail "
               "for the same dates. Add your Profit and Loss Detail (Excel, accrual basis) to see your results.")
 
 
@@ -137,7 +137,7 @@ def show(found: Sorted, results_area, *, key: str) -> tuple[bool, set[str]]:
             continue
         first.setdefault(upload.digest, upload.name)
         if upload in found.other:
-            st.info("Not used: MargenX doesn't combine this file with a QuickBooks report (see the message above).")
+            st.info("Not used: MargenX doesn't combine this file with a bookkeeping report (see the message above).")
             continue
         is_pnl = upload in found.pnl
         try:
@@ -152,7 +152,7 @@ def show(found: Sorted, results_area, *, key: str) -> tuple[bool, set[str]]:
         layout = read.layout
         what = ("your sales and costs come from it" if is_pnl
                 else "used only to check the sales in the Profit and Loss Detail; its amounts are never added")
-        st.caption(_md(f"Read as QuickBooks' {layout.report} for {layout.company} ({layout.period}, "
+        st.caption(_md(f"Read as the {layout.report} for {layout.company} ({layout.period}, "
                        f"{layout.basis.lower()} basis): {what}."))
         if is_pnl and upload is pnls[0]:
             report = read

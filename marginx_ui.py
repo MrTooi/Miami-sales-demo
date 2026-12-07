@@ -894,7 +894,7 @@ def _customers(report: ProfitReport, target: Decimal | None = None) -> None:
 NO_LABOR_NONE, NO_LABOR_MISSING, NO_LABOR_NOT_SURE = "none", "missing", "not sure"
 NO_LABOR_CHOICES = {
     NO_LABOR_NONE: "No labor on this job (outsourced, or done by the owner unpaid)",
-    NO_LABOR_MISSING: "Yes, the labor is missing: fix it in QuickBooks/your files and load them again",
+    NO_LABOR_MISSING: "Yes, the labor is missing: fix it in your books or files and load them again",
     NO_LABOR_NOT_SURE: "Not sure: leave it as Needs a check",
 }
 NO_LABOR_FINAL = "Final based on your answer that this job had no labor"

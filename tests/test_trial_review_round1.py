@@ -393,10 +393,10 @@ class NoFileNameTests(unittest.TestCase):
             "broken": ((self.named(b"not an excel file"), None), upload_limits.BROKEN, {}),
             "too big": ((self.named(b"PK" + b"x" * 5_000_001), None), upload_limits.TOO_BIG, {}),
             "too much inside": ((self.named(up.workbook(part_size=3_000_000)), None), upload_limits.TOO_MUCH, {}),
-            "not QuickBooks": ((self.named(up.workbook()), None), "reads only QuickBooks Online's", {}),
+            "not QuickBooks": ((self.named(up.workbook()), None), "reads only two reports for now", {}),
             "another file alongside": ((self.named(up.workbook()), up.FakeUpload(f"{up.NAME_MARKER}2.xlsx",
                                                                                 up.workbook())),
-                                       "reads only QuickBooks Online's",
+                                       "reads only two reports for now",
                                        {"quickbooks_upload__sort_files": {"return_value": SimpleNamespace(
                                            quickbooks=True, other=[qflow_upload(up.workbook())])}}),
             "a reader failure": ((self.named(up.workbook()), None), "MargenX couldn't read this file",

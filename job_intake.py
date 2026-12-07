@@ -1341,7 +1341,7 @@ def missing_report(result: IntakeResult) -> list[dict]:
     if result.rejected:
         items.append({"level": "problem", "text": f"{_count(len(result.rejected), 'row')} of {total} couldn't be imported. "
                       "Each one is listed below with the reason. Fix them where the data comes from "
-                      "(for example QuickBooks) and export the file again."})
+                      "(for example your bookkeeping software) and export the file again."})
     if not accepted:
         items.append({"level": "problem", "text": f"No {noun}s were imported."})
         return items

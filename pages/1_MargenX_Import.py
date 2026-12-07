@@ -193,14 +193,14 @@ if ended:
         # message. A fixed line of script, nothing from any file.
         st.html('<script>document.querySelector(\'[data-testid="stMain"]\')?.scrollTo(0, 0)</script>',
                 unsafe_allow_javascript=True)
-TRIAL_EMPTY = "Add your QuickBooks reports above to see where your money is made."
+TRIAL_EMPTY = "Add your reports above to see where your money is made."
 
 
 def _consent_card() -> None:
     """The website trial's consent (uploads plan v7). The button asks the trial state to grant consent to
     this session; it is granted only while this tab's live connection is the only one in the process."""
     with st.container(key="mx-consent"):
-        ui.card_title("Use my own QuickBooks report", "Only you, in this one tab. Read in memory, never saved.")
+        ui.card_title("Use my own bookkeeping report", "Only you, in this one tab. Read in memory, never saved.")
         st.markdown(ui.md_text(ta.TRIAL_CONSENT_TEXT))
         if st.button("I agree – let me add my report", key="trial-consent"):
             granted = ta.STATE.grant(TRIAL_SID, TRIAL_EMAIL)
@@ -217,7 +217,8 @@ def _trial_uploads() -> None:
     file checked first; only the supported QuickBooks reports read; reading and the results inside the one
     processing slot (the launcher's deadline armed); any error a plain message with nothing logged. Stops the run."""
     with st.container(key="mx-files"):
-        ui.card_title("Add your QuickBooks reports", "Excel (.xlsx) from QuickBooks Online: one file in each box.")
+        ui.card_title("Add your reports", "Excel (.xlsx): one file in each box.")
+        st.caption(ta.WORKS_WITH)
         pnl = st.file_uploader("Profit and Loss Detail", type=["xlsx"], key="trial-pnl")
         sbcd = st.file_uploader("Sales by Customer Detail (optional)", type=["xlsx"], key="trial-sbcd")
         if ta.STATE.addresses_left(TRIAL_SID) == 0:
@@ -225,13 +226,14 @@ def _trial_uploads() -> None:
         else:
             st.caption(ta.ADDRESSES_NOTE.format(n=ta.MAX_ADDRESSES))
         st.caption(ta.SIZE_NOTE)
+        st.caption(ta.TRADEMARK_NOTE)
     # Each file is named by its box, never by the shop's own file name: no message, title or refusal MargenX
     # writes on the page can repeat a name the shop chose (uploads plan v7, section 7; round-1 review, blocker 5).
     # The upload box itself (Streamlit's widget, in the browser) still lists the file the person picked.
     chosen = [(label, u) for label, u in zip(ta.TRIAL_FILE_LABELS, (pnl, sbcd)) if u is not None]
     if not chosen:
-        ui.step_heading(1, "Add your reports", "QuickBooks Online's Profit and Loss Detail as one Excel file, and "
-                        "optionally its Sales by Customer Detail for the same dates.")
+        ui.step_heading(1, "Add your reports", "Your Profit and Loss Detail as one Excel file, and "
+                        "optionally your Sales by Customer Detail for the same dates.")
         ui.empty_state(TRIAL_EMPTY)
         with nav.container():
             ui.steps(1)
@@ -263,7 +265,7 @@ def _trial_uploads() -> None:
     except ta.Ending:
         pass
     except Exception:  # never shown or logged: an error message could quote a value from the file
-        st.error("MargenX couldn't read this file. Export it again from QuickBooks Online as Excel, or press "
+        st.error("MargenX couldn't read this file. Export it again as Excel, or press "
                  "**End session** and start again.")
     st.stop()
 
@@ -277,7 +279,7 @@ with side:
 with main:
     CONSENTED = TRIAL and ta.STATE.is_consented(TRIAL_SID)
     if TRIAL and CONSENTED:
-        st.info("**Your own QuickBooks report.** Only you can log in, and only this tab can add files. **End session** "
+        st.info("**Your own report.** Only you can log in, and only this tab can add files. **End session** "
                 "clears your file and results; **Log out** also ends your login. Closing or reloading this tab, or a "
                 "dropped connection, clears them too.")
     elif TRIAL:
@@ -345,8 +347,8 @@ with main:
         if not use_samples:
             with heading.container():
                 ui.step_heading(1, "Add your reports",
-                                "Two exports with your sales and your costs (CSV or Excel), or QuickBooks "
-                                "Online's Profit and Loss Detail as one Excel file.")
+                                "Two exports with your sales and your costs (CSV or Excel), or a Profit "
+                                "and Loss Detail report as one Excel file.")
         with nav.container():
             ui.steps(1)
         st.stop()

@@ -311,7 +311,7 @@ class ReportLayoutTests(unittest.TestCase):
         for name, data in (("sales.xlsx", xlsx(REPORT)), ("sales.csv", b"Sales report (fictional)\n"
                            b",Date,Invoice,Customer,Job,Amount\nBakery (fictional)\n,10/02/2026,INV-1,Bakery (fictional),J-1,40.00\n"
                            b"Total for Bakery (fictional),,,,,40.00\n")):
-            with self.subTest(name), self.assertRaisesRegex(ji.IntakeError, "looks like a QuickBooks report"):
+            with self.subTest(name), self.assertRaisesRegex(ji.IntakeError, "looks like a bookkeeping report"):
                 ji.read_file(name, data)
 
     def test_totals_are_never_counted_again_in_profit(self):

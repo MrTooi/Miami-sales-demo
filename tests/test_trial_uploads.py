@@ -836,7 +836,7 @@ class TrialPagePieces(unittest.TestCase):
         self.assertFalse(at.exception, at.exception)
         empty = [m.value for m in at.markdown if m.value.startswith('<div class="mx-empty">')]
         self.assertEqual(1, len(empty))
-        self.assertIn("Add your QuickBooks reports above to see where your money is made.", empty[0])
+        self.assertIn("Add your reports above to see where your money is made.", empty[0])
         self.assertEqual(0, len(at.radio))
         self.assertNotIn('class="mx-metric"', " ".join(m.value for m in at.markdown))
 
@@ -860,14 +860,32 @@ class TrialPagePieces(unittest.TestCase):
         self.assertFalse(at.exception, at.exception)
         self.assertEqual(2, len(at.get("file_uploader")))
         self.assertEqual(0, len(at.radio))  # no sample choice
-        self.assertIn("Your own QuickBooks report", at.info[0].value)
+        self.assertIn("Your own report", at.info[0].value)
+
+    def test_the_page_names_quickbooks_only_in_its_one_line_and_the_trademark_notice(self):
+        # Alex, 2026-12-06: headings, buttons and the consent speak of "your report"; the software's name appears only
+        # where a shop needs it (which reports MargenX reads), next to the trademark notice. No logo, no partnership.
+        import quickbooks_fixtures as fx
+        before = self.run_page(ta.TrialState(self.control()))
+        state, consent = self.consented_state()
+        with consent:
+            after = self.run_page(state)
+        for name, at in (("before consent", before), ("after consent", after)):
+            with self.subTest(name):
+                self.assertFalse(at.exception, at.exception)
+                text = " | ".join([fx.page_text(at), *(b.label for b in at.button)])
+                self.assertNotIn("QuickBooks", text.replace(ta.WORKS_WITH, "").replace(ta.TRADEMARK_NOTE, ""))
+        captions = [c.value for c in after.caption]
+        self.assertIn(ta.WORKS_WITH, captions)
+        self.assertIn(ta.TRADEMARK_NOTE, captions)
+        self.assertNotIn("QuickBooks", ta.TRIAL_CONSENT_TEXT)
 
     def test_a_file_that_isnt_a_supported_quickbooks_report_is_refused(self):
         state, consent = self.consented_state()
         with consent:
             at = self.run_page(state, uploads=(FakeUpload("list.xlsx", workbook()), None))
         self.assertFalse(at.exception, at.exception)
-        self.assertIn("reads only QuickBooks Online's Profit and Loss Detail", at.error[0].value)
+        self.assertIn("reads only two reports for now: Profit and Loss Detail", at.error[0].value)
         self.assertEqual(["arm", "disarm"], self.pipe.read())  # read inside the slot, the deadline armed
 
     def test_a_quickbooks_report_with_another_file_alongside_is_refused(self):
@@ -879,7 +897,7 @@ class TrialPagePieces(unittest.TestCase):
                 mock.patch("quickbooks_upload.show") as show:
             at = self.run_page(state, uploads=(FakeUpload("pnl.xlsx", workbook()), FakeUpload("other.xlsx", workbook())))
         self.assertFalse(at.exception, at.exception)
-        self.assertIn("reads only QuickBooks Online's Profit and Loss Detail", at.error[0].value)
+        self.assertIn("reads only two reports for now: Profit and Loss Detail", at.error[0].value)
         show.assert_not_called()
 
     def test_an_oversized_or_broken_file_is_refused_before_any_reader(self):

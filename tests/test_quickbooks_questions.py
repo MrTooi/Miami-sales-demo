@@ -52,7 +52,7 @@ class OrderAndShapeTests(unittest.TestCase):
         # job-cost confirmation comes last, after everything that shapes the cost list (J1, the labor-gap plan v3).
         self.assertEqual([qq.JOBS, qq.ACCOUNT, qq.ACCOUNT, qq.COVERAGE, qq.LINE, qq.JOB_COSTS], kinds)
         self.assertEqual([f"Question {n} of 6" for n in range(1, 7)], [q.progress for q in questions.questions])
-        self.assertEqual("Do you use sub-customers in QuickBooks for jobs?", questions.questions[0].title)
+        self.assertEqual("Do you use sub-customers for jobs in your books?", questions.questions[0].title)
         self.assertFalse(questions.done)
 
     def test_every_question_offers_not_sure_and_only_allowed_choices(self):

@@ -201,7 +201,7 @@ class ScreenTests(unittest.TestCase):
         order = [next(i for i, (_, value) in enumerate(after_questions) if value.startswith(start))
                  for start in ("! After job costs,", "Sales ", "What needs your attention", "MargenX calculates figures",
                                "Customers, by what they leave you", "**Your business**",
-                               "Within QuickBooks' Profit and Loss Detail")]
+                               "Within the Profit and Loss Detail")]
         self.assertEqual(sorted(order), order)
         bare = [v for v in [e.value for e in (*at.markdown, *at.subheader, *at.caption, *at.success, *at.warning)]
                 if re.search(r"(?<!\\)\$", v) and not v.startswith("<")]
@@ -222,7 +222,7 @@ class ScreenTests(unittest.TestCase):
         self.assertIn(qr.ATTENTION_NOTE, attention)
         self.assertNotIn(qr.CHECKS_DONE, attention)
         details = next(e for e in at.expander if e.label.startswith("Details:"))
-        self.assertTrue(details.caption[0].value.startswith("Within QuickBooks' Profit and Loss Detail"))
+        self.assertTrue(details.caption[0].value.startswith("Within the Profit and Loss Detail"))
 
     def test_everything_answered_shows_jobs_and_says_nothing_is_missing(self):
         # The automated review of 8a41156 (warning): the fully answered screen, rendered.

@@ -11,7 +11,7 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 PAGE = str(Path(__file__).resolve().parent / "qbo_question_screen_app.py")
-JOBS = "Do you use sub-customers in QuickBooks for jobs?"
+JOBS = "Do you use sub-customers for jobs in your books?"
 MATERIALS = 'How do you usually use the account "Job Materials"?'
 COVERAGE = "Does this file include your whole business?"
 JOB_COSTS = "Is every job cost for these dates in this report, on its job?"

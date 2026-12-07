@@ -93,8 +93,8 @@ class RecognisedLayoutTests(unittest.TestCase):
         # never reads it.
         reason = refusal(GOOD)
         self.assertEqual(
-            "This is QuickBooks' Profit and Loss Detail report for Biscayne Landscaping (fictional) (January 1-October "
-            "26, 2026, accrual basis). MargenX reads it as a QuickBooks report, never as a list of sales or costs, so "
+            "This is the Profit and Loss Detail report for Biscayne Landscaping (fictional) (January 1-October "
+            "26, 2026, accrual basis). MargenX reads it as a bookkeeping report, never as a list of sales or costs, so "
             "nothing from this file was used.", reason)
         for amount in ("900", "1,200", "150", "349"):
             self.assertNotIn(amount, reason)
@@ -108,11 +108,12 @@ class VariantTests(unittest.TestCase):
         self.assertIsNone(found.layout)
         self.assertTrue(any(says in problem for problem in found.problems), found.problems)
         reason = refusal(data, name)
-        self.assertIn("This looks like a QuickBooks report (it has the title 'Profit and Loss Detail'), but it isn't "
+        self.assertIn("This looks like a bookkeeping report (it has the title 'Profit and Loss Detail'), but it isn't "
                       "exactly in the layout MargenX knows", reason)
         self.assertIn("nothing from this file was used.", reason)
         # Never promises that exporting again will work (the PR #134 review): only standard settings, conditionally.
-        self.assertIn("If you changed this report's settings in QuickBooks (columns, filters or basis), export it again "
+        self.assertIn("If you changed this report's settings in your bookkeeping software (columns, filters or basis), "
+                      "export it again "
                       "with its standard settings; otherwise MargenX can't read this version of the report yet.", reason)
         self.assertNotIn("will work", reason)
         return reason
@@ -232,15 +233,15 @@ class RefusalWordingTests(unittest.TestCase):
         for advice, rows in cases.items():
             with self.subTest(advice):
                 reason = refusal(fx.csv_bytes(rows), "file.csv")
-                self.assertIn(f"If this file didn't come from QuickBooks, {advice}", reason)
+                self.assertIn(f"If this file isn't a bookkeeping report, {advice}", reason)
                 self.assertNotIn("reword", reason)
                 self.assertIn("or a plain list with one row per sale or cost", reason)
-                self.assertIn("QuickBooks Online's Profit and Loss Detail exported to Excel", reason)
+                self.assertIn("a Profit and Loss Detail exported to Excel", reason)
 
     def test_a_title_says_what_to_upload_instead_without_rename_advice(self):
         reason = refusal(fx.csv_bytes([["Sales by Product/Service Detail"], *self.PLAIN]), "file.csv")
         self.assertIn("it has the title 'Sales by Product/Service Detail'", reason)
-        self.assertIn("MargenX can't read this QuickBooks report yet", reason)
+        self.assertIn("MargenX can't read this kind of report yet", reason)
         self.assertIn("or a plain list with one row per sale or cost", reason)
         self.assertNotIn("rename", reason)
 

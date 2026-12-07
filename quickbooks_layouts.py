@@ -283,7 +283,7 @@ def _letter(index: int) -> str:
 # No refusal promises that exporting again will work (the PR #134 review): a layout MargenX doesn't know yet may come
 # out the same way again.
 NOT_USED = "nothing from this file was used."
-PLAIN_LIST = ("You can upload QuickBooks Online's Profit and Loss Detail exported to Excel on the accrual basis, or a "
+PLAIN_LIST = ("You can upload a Profit and Loss Detail exported to Excel on the accrual basis, or a "
               "plain list with one row per sale or cost, with columns such as Date, Customer, Job and Amount.")
 
 
@@ -305,31 +305,32 @@ def quickbooks_refusal(table: list[tuple[int, list[str]]], title_lines: int, *, 
         found = recognise(table, is_xlsx=is_xlsx, report=claimed)
         if found.layout:
             layout = found.layout
-            return (f"This is QuickBooks' {claimed} report for {layout.company} ({layout.period}, "
-                    f"{layout.basis.lower()} basis). MargenX reads it as a QuickBooks report, never as a list of "
+            return (f"This is the {claimed} report for {layout.company} ({layout.period}, "
+                    f"{layout.basis.lower()} basis). MargenX reads it as a bookkeeping report, never as a list of "
                     f"sales or costs, so {NOT_USED}")
         shown = found.problems[:3]
         more = len(found.problems) - len(shown)
-        return (f"This looks like a QuickBooks report (it has the title '{claimed}'), but it isn't "
+        return (f"This looks like a bookkeeping report (it has the title '{claimed}'), but it isn't "
                 "exactly in the layout MargenX knows: " + "; ".join(shown) + (f" (and {more} more)" if more else "")
-                + f", so {NOT_USED} If you changed this report's settings in QuickBooks (columns, filters or basis), "
+                + f", so {NOT_USED} If you changed this report's settings in your bookkeeping software (columns, "
+                "filters or basis), "
                 "export it again with its standard settings; otherwise MargenX can't read this version of the report "
                 f"yet. {PLAIN_LIST}")
     if any(qr.TRANSACTION_LIST.match(sign.removeprefix("the title '")) for sign in signs if sign.startswith("the title")):
-        return ("This looks like QuickBooks' \"Transaction List by Customer\" report. It mixes invoices with "
+        return ("This looks like a \"Transaction List by Customer\" report. It mixes invoices with "
                 "customer payments, and its totals add both together, so it can't be used as a sales file "
                 "(and it has no costs). Nothing from this file was used. " + PLAIN_LIST)
     sign = signs[0]
-    reason = (f"This looks like a QuickBooks report (it has {sign}), and MargenX can't read this QuickBooks report "
+    reason = (f"This looks like a bookkeeping report (it has {sign}), and MargenX can't read this kind of report "
               f"yet, so {NOT_USED} {PLAIN_LIST}")
     if not sign.startswith("the title"):
         # Says what to change without asking the owner to delete anything (the PR #134 review), and never
         # suggests relabelling a real subtotal (the PR #136 review).
         if sign.startswith("the column"):
             which = "those columns" if sign.startswith("the columns") else "that column"
-            reason += (f" If this file didn't come from QuickBooks, rename {which} and upload it again: QuickBooks "
-                       "uses the same words.")
+            reason += (f" If this file isn't a bookkeeping report, rename {which} and upload it again: bookkeeping "
+                       "software uses the same words.")
         else:
-            reason += (" If this file didn't come from QuickBooks, upload a list of the sales or costs themselves, "
+            reason += (" If this file isn't a bookkeeping report, upload a list of the sales or costs themselves, "
                        "one per row, without total or summary rows.")
     return reason

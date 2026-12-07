@@ -152,32 +152,38 @@ CLOSED_INVITE = "closed@margenx.invalid"
 GATE_HEADER = b"x-margenx-gate"
 CLOSED_MESSAGE = "This MargenX trial copy is closed."
 SAMPLES_ONLY_NOTE = (
-    "This copy of MargenX can't take your QuickBooks reports yet, so there's no upload box for now: you'll be told "
+    "This copy of MargenX can't take your own reports yet, so there's no upload box for now: you'll be told "
     "when it's ready."
 )
 # The trial's consent (uploads plan v7; the terms draft, section 5, says the same). The button grants it to this
 # tab's own session only.
 TRIAL_CONSENT_TEXT = (
     "I own or manage this business and I'm allowed to share this report for the trial. I agree to MargenX reading "
-    "the QuickBooks report I add here, on my private MargenX trial copy online (hosted for MargenX by Render, behind "
+    "the report I add here, on my private MargenX trial copy online (hosted for MargenX by Render, behind "
     "Cloudflare's login). It is read in memory only and not saved by MargenX. Ending the session, logging out, "
     "closing or reloading this tab, a dropped connection, or the end of the trial clears it from MargenX. I won't "
     "add bank or card details, tax ID numbers or individual payroll records."
 )
-OWN_FILES_NOTE = ("Add your own QuickBooks reports with the card below to see where your money is made. Use one "
+OWN_FILES_NOTE = ("Add your own bookkeeping reports with the card below to see where your money is made. Use one "
                   "MargenX tab at a time.")
-QUICKBOOKS_ONLY = ("MargenX's trial reads only QuickBooks Online's Profit and Loss Detail (and, optionally, its Sales by "
-                   "Customer Detail), exported to Excel. This file isn't one of those, so it wasn't read. Remove it, "
-                   "and follow the export steps in your guide.")
-CASH_BASIS = ("{box} is a QuickBooks report exported on the cash basis, so MargenX didn't read it: MargenX reads "
-              "QuickBooks reports on the accrual basis only. In QuickBooks Online, run the report again with "
-              "**Accounting method: Accrual** (step 2 of your guide), export it to Excel, and add that file instead.")
+QUICKBOOKS_ONLY = ("MargenX's trial reads only two reports for now: Profit and Loss Detail (and, optionally, Sales by "
+                   "Customer Detail), exported to Excel the way your guide shows. This file isn't one of those, so it "
+                   "wasn't read. Remove it, and follow the export steps in your guide.")
+CASH_BASIS = ("{box} is a report exported on the cash basis, so MargenX didn't read it: MargenX reads reports on "
+              "the accrual basis only. Run the report again with **Accounting method: Accrual** (step 2 of your "
+              "guide), export it to Excel, and add that file instead.")
+# The one place the trial page names the software it reads from, and the notice that goes with it (Alex, Dec 6: the
+# page shouldn't lead with another company's name; Intuit allows plain-text "referential" use, with no logo and no
+# implied partnership or endorsement).
+WORKS_WITH = ("For now, MargenX reads reports exported from QuickBooks Online: the Profit and Loss Detail (and, "
+              "optionally, the Sales by Customer Detail), as Excel files.")
+TRADEMARK_NOTE = "QuickBooks is a trademark of Intuit Inc. MargenX is not affiliated with or endorsed by Intuit."
 # Next to the upload boxes. A file over the limit is refused by the upload itself, before MargenX's page gets it, so the
 # box shows its own error, never MargenX's words; this says what the limit is and what to do. (An upload whose request is
 # over MAX_UPLOAD_BODY is refused before any of it is received; one with a file just over MAX_UPLOAD_FILE is received
 # into memory, then refused by the upload store, never stored, so never read as a report: round-4 review, blocker 2.)
 SIZE_NOTE = ("Each file can be at most 5 MB (5,000,000 bytes). For a bigger file the box shows an error and MargenX "
-             "doesn't use it: export a shorter date range from QuickBooks instead.")
+             "doesn't use it: export a shorter date range instead.")
 # A login older than the cutoff (after a logout, or after MargenX was restarted unexpectedly): a way back in.
 ENDED_PAGE = (
     "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"

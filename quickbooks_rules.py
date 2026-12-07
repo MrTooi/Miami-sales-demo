@@ -122,7 +122,7 @@ def _type_reason(kind: str, shown: str) -> str:
     if kind in PAYMENT_TYPES:
         return f"'{shown}' is money received or moved, which is never counted automatically as a sale or a cost."
     if kind in NOT_YET_TESTED_TYPES:
-        return f"'{shown}' can lower sales or costs, but MargenX hasn't tested how QuickBooks posts it yet."
+        return f"'{shown}' can lower sales or costs, but MargenX hasn't tested how this type is recorded yet."
     if not kind:
         return "The transaction type is blank."
     return f"'{shown}' isn't a type MargenX counts automatically here."
@@ -157,7 +157,7 @@ def classify_profit_and_loss_line(account_path: tuple[str, ...] | list[str], tra
     kind, shown = _text(transaction_type), (transaction_type or "").strip()
     unapplied = _unapplied_cash(path)
     if unapplied:
-        return _not_resolved(f"It's in '{unapplied}', money QuickBooks hasn't matched to an invoice or a bill.")
+        return _not_resolved(f"It's in '{unapplied}', money that hasn't been matched to an invoice or a bill.")
     section = _text(path[0]) if path else ""
     if section not in SECTIONS:
         where = f"'{path[0].strip()}'" if path else "no account section"

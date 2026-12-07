@@ -495,7 +495,7 @@ class JobCostsStaysLastTests(unittest.TestCase):
             if title == tc.JOB_COSTS_TITLE:
                 break
             radio = next(r for r in at.radio if r.label == "Your answer")
-            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+            label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                      up.NO_FILTER: "Yes, both have no filter", tc.COVERAGE_TITLE: "Yes, I checked"}.get(title)
             radio.set_value(label or next(o for o in radio.options if o.startswith("Job costs"))).run()
             next(b for b in at.button if b.label == "Save answer").click().run()
@@ -528,7 +528,7 @@ class JobCostsStaysLastTests(unittest.TestCase):
             if title == tc.JOB_COSTS_TITLE:
                 break
             radio = next(r for r in at.radio if r.label == "Your answer")
-            label = {"Do you use sub-customers in QuickBooks for jobs?": "Yes, each sub-customer is a job",
+            label = {"Do you use sub-customers for jobs in your books?": "Yes, each sub-customer is a job",
                      tc.COVERAGE_TITLE: "Yes, I checked"}.get(title)
             radio.set_value(label or next(o for o in radio.options if o.startswith("Job costs"))).run()
             next(b for b in at.button if b.label == "Save answer").click().run()
